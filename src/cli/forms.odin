@@ -266,7 +266,7 @@ draw_form :: proc(a: ^App, b: ^tui.Buffer) {
 				b,
 				fx,
 				y,
-				fmt.tprintf("◂ %s ▸", fl.choices[fl.choice]),
+				fmt.tprintf(ARROW_L + " %s " + ARROW_R, fl.choices[fl.choice]),
 				style,
 				fx + fw,
 			)

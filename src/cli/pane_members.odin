@@ -125,11 +125,11 @@ draw_members :: proc(a: ^App, b: ^tui.Buffer, g: Geometry) {
 		style := tui.Style{} if m.online else theme.dim
 		name := tui.cut_to_width(m.name, r.w - 4)
 		tui.put_string(b, r.x + 3, y, name, style, r.x + r.w)
-		// A star after the name: gold for the server's owner, dim for a
+		// A mark (ROLE_MARK) after the name: gold for the server's owner, dim for a
 		// channel's admin.
 		if m.owner || m.admin {
 			star := theme.owner if m.owner else theme.dim
-			tui.put_string(b, r.x + 4 + tui.string_width(name), y, "★", star, r.x + r.w)
+			tui.put_string(b, r.x + 4 + tui.string_width(name), y, ROLE_MARK, star, r.x + r.w)
 		}
 		append(&a.hits, Hit{{r.x, y, r.w, 1}, .Member, u64(m.account), ""})
 		y += 1

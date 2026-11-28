@@ -292,7 +292,7 @@ build_rows :: proc(
 				}
 				for f in p.files {
 					text = fmt.aprintf(
-						"%s\n📎 %s  %d%%",
+						"%s\n" + ICON_FILE + " %s  %d%%",
 						text,
 						f.name,
 						int(f.done * 100 / max(f.size, 1)),
@@ -381,12 +381,12 @@ reply_segs :: proc(v: ^conn.View, root: proto.Msg_Id, text_x: int, width: int) -
 	segs := make([]Seg, 2)
 	segs[0] = {lead, {}}
 	if !have {
-		segs[1] = {"↪ a reply in a thread", theme.dim}
+		segs[1] = {ICON_REPLY + " a reply in a thread", theme.dim}
 		return segs
 	}
 	shown, _ := shown_text(v, r.msg)
 	one := richtext.one_line(shown)
-	body := fmt.aprintf("↪ %s: %s", sender_name(v, r.msg), one)
+	body := fmt.aprintf(ICON_REPLY + " %s: %s", sender_name(v, r.msg), one)
 	body = tui.cut_to_width(body, max(width - text_x, 4))
 	segs[1] = {body, theme.dim}
 	return segs
@@ -431,7 +431,7 @@ add_message :: proc(
 		lines = styled_lines(conn.system_line(v, m), nil, text_w, theme.dim, context.allocator)
 		kind = .System
 	case m.kind == .File && len(m.files) == 0:
-		lines = {{{fmt.aprintf("📎 %s  %s", m.text, human_size(m.file_size)), {}}}}
+		lines = {{{fmt.aprintf(ICON_FILE + " %s  %s", m.text, human_size(m.file_size)), {}}}}
 	case:
 		shown, spans := shown_text(v, m)
 		lines = styled_lines(shown, spans, text_w, {}, context.allocator)
@@ -453,7 +453,7 @@ add_message :: proc(
 				append(&tail, Seg{" (edited)", theme.dim})
 			}
 			if .Pinned in m.flags {
-				append(&tail, Seg{" 📌", theme.dim})
+				append(&tail, Seg{" " + ICON_PIN, theme.dim})
 			}
 			if len(tail) > 0 {
 				segs = concat_segs(segs, tail[:])
@@ -464,17 +464,17 @@ add_message :: proc(
 
 	pad := strings.repeat(" ", text_x)
 	for f in m.files {
-		text := fmt.aprintf("📎 %s  %s", f.name, human_size(f.size))
+		text := fmt.aprintf(ICON_FILE + " %s  %s", f.name, human_size(f.size))
 		segs := []Seg{{pad, {}}, {text, {}}, {"", {}}}
 		if sv, saving := v.saves[f.blob]; saving && f.blob != 0 {
 			switch sv.state {
 			case .Asking, .Receiving:
 				pct := int(sv.done * 100 / max(sv.size, 1))
-				segs[2] = {fmt.aprintf("  ⇩ %d%%", pct), theme.mention}
+				segs[2] = {fmt.aprintf("  " + ICON_DOWN + " %d%%", pct), theme.mention}
 			case .Done:
-				segs[2] = {fmt.aprintf("  ✔ saved to %s", sv.path), theme.online}
+				segs[2] = {fmt.aprintf("  " + ICON_OK + " saved to %s", sv.path), theme.online}
 			case .Failed:
-				segs[2] = {"  ✘ could not be saved", theme.error}
+				segs[2] = {"  " + ICON_FAIL + " could not be saved", theme.error}
 			case .Cancelled:
 				segs[2] = {"  (cancelled)", theme.dim}
 			}
@@ -533,7 +533,7 @@ add_message :: proc(
 			.Thread,
 			m.id,
 			text_x,
-			{{pad, {}}, {fmt.aprintf("↩ %d %s", m.reply_count, word), theme.mention}},
+			{{pad, {}}, {fmt.aprintf(ICON_THREAD + " %d %s", m.reply_count, word), theme.mention}},
 		)
 	}
 }

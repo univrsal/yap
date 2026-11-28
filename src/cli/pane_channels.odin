@@ -155,7 +155,7 @@ draw_channels :: proc(a: ^App, b: ^tui.Buffer, g: Geometry) {
 		if row.kind == .Voice_User {
 			style :=
 				tui.Style{fg = theme.online.fg, attrs = {.Bold}} if row.user.speaking else theme.dim
-			mark := "▸ "
+			mark := ARROW_R + " "
 			text := row.name
 			if row.user.deafened {
 				text = fmt.tprintf("%s (deaf)", row.name)
@@ -184,7 +184,7 @@ draw_channels :: proc(a: ^App, b: ^tui.Buffer, g: Geometry) {
 			mark = "●" if row.online else "○"
 			mark_style = style if picked else (theme.online if row.online else theme.dim)
 		case .Group:
-			mark = "◆"
+			mark = ICON_UNREAD
 		case .Header, .Channel, .Voice_User:
 		}
 		tui.put_string(b, r.x + 1, y, mark, mark_style, r.x + r.w)
