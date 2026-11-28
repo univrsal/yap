@@ -26,6 +26,8 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 EXE = ".exe" if WINDOWS else ""
 SERVER = os.environ.get("YAP_SERVER", os.path.join(ROOT, "bin", "yap-server" + EXE))
 CLI = os.environ.get("YAP_CLI", os.path.join(ROOT, "bin", "yap-cli" + EXE))
+# The checks look for the emoji marks, which the Windows console would not get.
+os.environ.setdefault("YAP_CLI_ICONS", "emoji")
 PORT = 18777
 PORT2 = 18790
 
