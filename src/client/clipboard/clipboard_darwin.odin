@@ -2,6 +2,7 @@ package clipboard
 
 import "base:intrinsics"
 import NS "core:sys/darwin/Foundation"
+import AppKit "vendor:darwin/AppKit"
 
 // macOS: NSPasteboard. Browsers and most apps offer PNG. Screenshots and
 // Preview also offer TIFF, which stb_image can't read, so TIFF is converted
@@ -30,8 +31,8 @@ _drag_over :: proc(wayland_surface: rawptr) -> (x, y: f64, over: bool) {
 }
 
 _read_encoded :: proc(allocator := context.allocator) -> (data: []u8, mime: string, err: Error) {
-	pool := NS.AutoreleasePool_init(NS.AutoreleasePool_alloc())
-	defer NS.AutoreleasePool_drain(pool)
+	pool := NS.AutoreleasePool.alloc()->init()
+	defer pool->drain()
 
 	pb := msgSend(^Pasteboard, Pasteboard, "generalPasteboard")
 	if pb == nil {
@@ -52,7 +53,7 @@ _read_encoded :: proc(allocator := context.allocator) -> (data: []u8, mime: stri
 		return copy_data(d, "image/jpeg", allocator)
 	}
 	if tiff := msgSend(^NS.Data, pb, "dataForType:", NS.AT("public.tiff")); tiff != nil {
-		rep := msgSend(^NS.BitmapImageRep, NS.BitmapImageRep, "imageRepWithData:", tiff)
+		rep := msgSend(^AppKit.BitmapImageRep, AppKit.BitmapImageRep, "imageRepWithData:", tiff)
 		if rep == nil {
 			return nil, "", .Decode_Failed
 		}

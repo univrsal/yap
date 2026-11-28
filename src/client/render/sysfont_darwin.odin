@@ -30,19 +30,19 @@ foreign import CoreFoundation "system:CoreFoundation.framework"
 
 @(private = "file", default_calling_convention = "c")
 foreign CoreText {
-	CTFontCreateWithName :: proc(name: CF.String, size: f64, transform: rawptr) -> CTFontRef ---
-	CTFontCreateForString :: proc(current: CTFontRef, str: CF.String, range: CF.Range) -> CTFontRef ---
-	CTFontCopyAttribute :: proc(font: CTFontRef, attribute: CF.String) -> CF.TypeRef ---
-	CTFontCopyPostScriptName :: proc(font: CTFontRef) -> CF.String ---
+	CTFontCreateWithName :: proc(name: CF.StringRef, size: f64, transform: rawptr) -> CTFontRef ---
+	CTFontCreateForString :: proc(current: CTFontRef, str: CF.StringRef, range: CF.Range) -> CTFontRef ---
+	CTFontCopyAttribute :: proc(font: CTFontRef, attribute: CF.StringRef) -> CF.TypeRef ---
+	CTFontCopyPostScriptName :: proc(font: CTFontRef) -> CF.StringRef ---
 	CTFontCopyDefaultCascadeListForLanguages :: proc(font: CTFontRef, languages: CFArrayRef) -> CFArrayRef ---
-	CTFontDescriptorCopyAttribute :: proc(descriptor: rawptr, attribute: CF.String) -> CF.TypeRef ---
-	kCTFontURLAttribute: CF.String
-	kCTFontNameAttribute: CF.String
+	CTFontDescriptorCopyAttribute :: proc(descriptor: rawptr, attribute: CF.StringRef) -> CF.TypeRef ---
+	kCTFontURLAttribute: CF.StringRef
+	kCTFontNameAttribute: CF.StringRef
 }
 
 @(private = "file", default_calling_convention = "c")
 foreign CoreFoundation {
-	CFStringCreateWithBytes :: proc(alloc: rawptr, bytes: [^]u8, num: CF.Index, encoding: CF.StringEncoding, external: b8) -> CF.String ---
+	CFStringCreateWithBytes :: proc(alloc: rawptr, bytes: [^]u8, num: CF.Index, encoding: CF.StringEncoding, external: b8) -> CF.StringRef ---
 	CFURLGetFileSystemRepresentation :: proc(url: CF.TypeRef, resolve: b8, buffer: [^]u8, max_len: CF.Index) -> b8 ---
 	CFArrayGetCount :: proc(array: CFArrayRef) -> CF.Index ---
 	CFArrayGetValueAtIndex :: proc(array: CFArrayRef, index: CF.Index) -> rawptr ---
@@ -59,7 +59,7 @@ System_Lookup :: struct {
 
 system_lookup_destroy :: proc(l: ^System_Lookup) {
 	if l.base != nil {
-		CF.CFRelease(CF.TypeRef(l.base))
+		CF.Release(CF.TypeRef(l.base))
 	}
 	for f in l.cascade {
 		delete(f.path)
@@ -85,20 +85,20 @@ system_font_candidates :: proc(s: ^System_Fonts, r: rune, out: ^[dynamic]Font_Fi
 	bytes, n := utf8.encode_rune(r)
 	str := CFStringCreateWithBytes(nil, raw_data(bytes[:]), CF.Index(n), UTF8, false)
 	if str != nil {
-		defer CF.CFRelease(CF.TypeRef(str))
+		defer CF.Release(CF.TypeRef(str))
 		// The range is in UTF-16 code units.
 		font := CTFontCreateForString(l.base, str, {0, 2 if r >= 0x10000 else 1})
 		if font != nil {
-			defer CF.CFRelease(CF.TypeRef(font))
+			defer CF.Release(CF.TypeRef(font))
 			ps := CTFontCopyPostScriptName(font)
 			ps_name := cf_string(CF.TypeRef(ps))
 			if ps != nil {
-				CF.CFRelease(CF.TypeRef(ps))
+				CF.Release(CF.TypeRef(ps))
 			}
 			url := CTFontCopyAttribute(font, kCTFontURLAttribute)
 			path := cf_path(url)
 			if url != nil {
-				CF.CFRelease(url)
+				CF.Release(url)
 			}
 			// LastResort is the font that draws a box for anything.
 			if path != "" && ps_name != "" && ps_name != "LastResort" {
@@ -137,7 +137,7 @@ lookup_init :: proc(l: ^System_Lookup) {
 		return
 	}
 	l.base = CTFontCreateWithName(cf_name, 12, nil)
-	CF.CFRelease(CF.TypeRef(cf_name))
+	CF.Release(CF.TypeRef(cf_name))
 	if l.base == nil {
 		return
 	}
@@ -145,18 +145,18 @@ lookup_init :: proc(l: ^System_Lookup) {
 	if list == nil {
 		return
 	}
-	defer CF.CFRelease(CF.TypeRef(list))
+	defer CF.Release(CF.TypeRef(list))
 	for i in 0 ..< CFArrayGetCount(list) {
 		descriptor := CFArrayGetValueAtIndex(list, i)
 		url := CTFontDescriptorCopyAttribute(descriptor, kCTFontURLAttribute)
 		path := cf_path(url)
 		if url != nil {
-			CF.CFRelease(url)
+			CF.Release(url)
 		}
 		ps := CTFontDescriptorCopyAttribute(descriptor, kCTFontNameAttribute)
 		ps_name := cf_string(ps)
 		if ps != nil {
-			CF.CFRelease(ps)
+			CF.Release(ps)
 		}
 		if path == "" || ps_name == "" || ps_name == "LastResort" {
 			continue
@@ -172,7 +172,7 @@ cf_string :: proc(s: CF.TypeRef) -> string {
 	if s == nil {
 		return ""
 	}
-	return CF.StringCopyToOdinString(CF.String(s), context.temp_allocator)
+	return CF.StringCopyToOdinString(CF.StringRef(s), context.temp_allocator)
 }
 
 // cf_path returns a file URL's path, or "" for none. In the temp allocator.
