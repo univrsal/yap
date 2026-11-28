@@ -148,9 +148,9 @@ test_reactions_threads_edits_and_pins :: proc(t: ^testing.T) {
 	l := layout(&v)
 	defer layout_destroy(&l)
 	rows := rows_text(&l)[2:]
-	testing.expect_value(t, rows[0], "22:13 anna hello (edited) " + ICON_PIN)
+	testing.expect_value(t, rows[0], tcat("22:13 anna hello (edited) ", icons.pin))
 	testing.expect_value(t, strings.trim_space(rows[1]), "👍 2   ❤ 1")
-	testing.expect_value(t, strings.trim_space(rows[2]), ICON_THREAD + " 3 replies")
+	testing.expect_value(t, strings.trim_space(rows[2]), tcat(icons.thread, " 3 replies"))
 	testing.expect_value(t, l.rows[3].kind, Row_Kind.Reactions)
 	testing.expect_value(t, l.rows[4].kind, Row_Kind.Thread)
 	// The reaction we made is told apart.
@@ -172,7 +172,7 @@ test_deleted_files_and_system_messages :: proc(t: ^testing.T) {
 	defer layout_destroy(&l)
 	rows := rows_text(&l)[2:]
 	testing.expect_value(t, rows[0], "22:13 anna message deleted")
-	testing.expect_value(t, rows[1], "22:16 anna " + ICON_FILE + " report.pdf  3.5 MB")
+	testing.expect_value(t, rows[1], tcat("22:16 anna ", icons.file, " report.pdf  3.5 MB"))
 }
 
 @(test)
@@ -193,8 +193,8 @@ test_files_of_a_message :: proc(t: ^testing.T) {
 	l := layout(&v)
 	defer layout_destroy(&l)
 	rows := rows_text(&l)[2:]
-	testing.expect_value(t, strings.trim_space(rows[1]), ICON_FILE + " a.png  100 B")
-	testing.expect_value(t, strings.trim_space(rows[2]), ICON_FILE + " b.zip  2.0 KB")
+	testing.expect_value(t, strings.trim_space(rows[1]), tcat(icons.file, " a.png  100 B"))
+	testing.expect_value(t, strings.trim_space(rows[2]), tcat(icons.file, " b.zip  2.0 KB"))
 }
 
 @(test)
@@ -241,7 +241,7 @@ test_replies_say_what_they_reply_to :: proc(t: ^testing.T) {
 	l := layout(&v)
 	defer layout_destroy(&l)
 	rows := rows_text(&l)[2:]
-	testing.expect_value(t, strings.trim_space(rows[0]), ICON_REPLY + " anna: shall we ship?")
+	testing.expect_value(t, strings.trim_space(rows[0]), tcat(icons.reply, " anna: shall we ship?"))
 	testing.expect_value(t, l.rows[2].kind, Row_Kind.Reply_To)
 	testing.expect_value(t, rows[1], "22:14 ben  agreed")
 

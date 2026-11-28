@@ -129,7 +129,7 @@ draw_members :: proc(a: ^App, b: ^tui.Buffer, g: Geometry) {
 		// channel's admin.
 		if m.owner || m.admin {
 			star := theme.owner if m.owner else theme.dim
-			tui.put_string(b, r.x + 4 + tui.string_width(name), y, ROLE_MARK, star, r.x + r.w)
+			tui.put_string(b, r.x + 4 + tui.string_width(name), y, icons.role, star, r.x + r.w)
 		}
 		append(&a.hits, Hit{{r.x, y, r.w, 1}, .Member, u64(m.account), ""})
 		y += 1

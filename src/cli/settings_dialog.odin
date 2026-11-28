@@ -130,7 +130,7 @@ draw_settings :: proc(a: ^App, b: ^tui.Buffer) {
 		style := theme.selected if picked else tui.Style{}
 		tui.fill(b, {r.x + 1, y, r.w - 2, 1}, style)
 		tui.put_string(b, r.x + 2, y, LABELS[s], style, r.x + r.w - 1)
-		value := fmt.tprintf(ARROW_L + " %s " + ARROW_R, setting_value(a, s))
+		value := fmt.tprintf(tcat(icons.arrow_l, " %s ", icons.arrow_r), setting_value(a, s))
 		vw := tui.string_width(value)
 		tui.put_string(
 			b,

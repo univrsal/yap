@@ -226,7 +226,7 @@ draw_picker :: proc(a: ^App, b: ^tui.Buffer) {
 	// The category (Tab), or how many were found.
 	y := r.y + 2
 	if text == "" {
-		cat := fmt.tprintf(ARROW_L + " %s " + ARROW_R + "   Tab: next kind", picker_category_name(d.category))
+		cat := fmt.tprintf(tcat(icons.arrow_l, " %s ", icons.arrow_r, "   Tab: next kind"), picker_category_name(d.category))
 		tui.put_string(b, r.x + 2, y, cat, {attrs = {.Bold}}, r.x + r.w - 1)
 		append(&a.hits, Hit{{r.x + 2, y, 3, 1}, .Picker_Tab, 0, ""})
 		append(

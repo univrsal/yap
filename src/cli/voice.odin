@@ -190,7 +190,7 @@ voice_status :: proc(a: ^App) -> (text: string, style: tui.Style) {
 
 // level_bar draws a microphone level in dBFS as eight steps.
 level_bar :: proc(db: f32) -> string {
-	steps := LEVEL_STEPS
+	steps := icons.levels
 	n := clamp(int((db + 60) / 60 * f32(len(steps))), 0, len(steps) - 1)
 	return fmt.tprintf("%s%s%s", steps[max(n - 2, 0)], steps[max(n - 1, 0)], steps[n])
 }

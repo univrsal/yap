@@ -28,23 +28,3 @@ redirect_stderr :: proc(path: string) {
 		posix.close(fd)
 	}
 }
-
-// ROLE_MARK follows the name of a server's owner or a channel's admin.
-ROLE_MARK :: "★"
-
-// The marks the screen is drawn with (see system_windows.odin for why they differ).
-ICON_FILE :: "📎"
-ICON_PIN :: "📌"
-ICON_CALL :: "📞"
-ICON_REPLY :: "↪"
-ICON_THREAD :: "↩"
-ICON_EDIT :: "✎"
-ICON_CLOSE :: "✕"
-ICON_OK :: "✔"
-ICON_FAIL :: "✘"
-ICON_DOWN :: "⇩"
-ICON_UNREAD :: "◆"
-ARROW_L :: "◂"
-ARROW_R :: "▸"
-QUOTE_BAR :: "▎"
-LEVEL_STEPS :: [8]string{"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"}

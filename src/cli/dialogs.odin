@@ -343,7 +343,7 @@ draw_dialog :: proc(a: ^App, b: ^tui.Buffer) {
 			b,
 			r.x + 2,
 			r.y + 2,
-			fmt.tprintf(ICON_CALL + " %s is calling you.", call_peer_name(v)),
+			fmt.tprintf(tcat(icons.call, " %s is calling you."), call_peer_name(v)),
 			{attrs = {.Bold}},
 			r.x + r.w - 1,
 		)

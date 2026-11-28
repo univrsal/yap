@@ -39,6 +39,7 @@ run_ui :: proc(opt: Options) -> bool {
 		return false
 	}
 	term: tui.Terminal
+	icons = icons_for(os_getenv)
 	emoji_mode := emoji_width_mode()
 	configure_emoji_width(emoji_mode)
 	if !tui.terminal_open(&term) {

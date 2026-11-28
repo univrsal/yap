@@ -66,7 +66,7 @@ styled_lines :: proc(
 		for w, i in wrapped {
 			segs := make([dynamic]Seg)
 			for _ in 0 ..< line.quote {
-				append(&segs, Seg{QUOTE_BAR + " ", theme.quote})
+				append(&segs, Seg{cat(icons.quote_bar, " "), theme.quote})
 			}
 			if i > 0 && indent > 0 {
 				append(

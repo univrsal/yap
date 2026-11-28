@@ -72,7 +72,7 @@ test_styled_lists_and_quotes :: proc(t: ^testing.T) {
 		{},
 	)
 	got := plain(lines)
-	testing.expect(t, strings.has_prefix(got[0], QUOTE_BAR + " "), got[0])
+	testing.expect(t, strings.has_prefix(got[0], tcat(icons.quote_bar, " ")), got[0])
 	testing.expect(t, strings.contains(got[1], "item one"))
 	// The wrapped part of an item sits under its text.
 	last := got[len(got) - 1]
