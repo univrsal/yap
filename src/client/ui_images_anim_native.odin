@@ -34,9 +34,25 @@ ANIM_SHORTEST :: 20
 ANIM_UNSET :: 100
 // What a GIF's frames may take up when decoded, for it to play.
 GIF_BUDGET :: 32 * 1024 * 1024
+// How many animations keep a decoder (a WebP's canvases, a GIF's frames, up to
+// GIF_BUDGET) at most, and how long one has to have gone without a frame being
+// asked for before its decoder may be let go of to stay under that. A WebP
+// keeps its bytes and its texture, and starts again from its first frame
+// when it is next asked for a frame. A GIF's bytes aren't kept (they would
+// only add to what its frames take while it plays), so it stops, as an animation
+// that is over does, and stays at the frame it shows. Animations that are all
+// playing at once are never let go of.
+ANIM_LIVE_MAX :: 8
+@(private = "file")
+ANIM_IDLE :: 2 * time.Second
 
 Anim_Source :: struct {
 	generation: u64,
+	// Which kind, whether a WebP's decoder is let go of (see anims_trim), and
+	// when a frame was last taken.
+	is_gif:     bool,
+	parked:     bool,
+	used:       time.Tick,
 	// The size, frames and loops, for either kind.
 	info:       webp.Anim_Info,
 	// A WebP's decoder, and the bytes it reads from (owned).
@@ -72,10 +88,11 @@ anim_start :: proc(w: ^Decode_Worker, job: Decode_Job) -> (result: Decode_Result
 	}
 	src := Anim_Source {
 		generation = job.generation,
+		used       = time.tick_now(),
 	}
 	switch {
 	case webp.is_webp(job.jpeg) && webp.is_animation(job.jpeg):
-		src.data = job.jpeg
+		src.data = job.jpeg // kept, to open the decoder again after anims_trim
 		// libwebp allocates the canvas (twice) as it opens the animation, so
 		// its size is checked before that.
 		if w, h, sized := webp.size(job.jpeg); !sized || i64(w) * i64(h) > clipboard.MAX_PIXELS {
@@ -91,6 +108,7 @@ anim_start :: proc(w: ^Decode_Worker, job: Decode_Job) -> (result: Decode_Result
 			return result, true
 		}
 	case gif.is_gif(job.jpeg):
+		src.is_gif = true
 		g, ok := gif.info(job.jpeg)
 		info := webp.Anim_Info{g.width, g.height, g.frames, g.loops}
 		if !ok || info.frames <= 1 || !gif_fits(info) {
@@ -153,10 +171,11 @@ anim_start :: proc(w: ^Decode_Worker, job: Decode_Job) -> (result: Decode_Result
 		return result, true
 	}
 	result.anim = true
-	result.gif = src.gif != nil
+	result.gif = src.is_gif
 	result.shown = shown
 	anim_drop(w, job.id, job.generation) // asked for again after a Drop
 	w.anims[job.id] = src
+	anims_trim(w, job.id)
 	return result, true
 }
 
@@ -174,6 +193,11 @@ anim_next_frame :: proc(w: ^Decode_Worker, id: Image_Key, generation: u64) -> De
 	if !playing || src.generation != generation {
 		return result
 	}
+	src.used = time.tick_now()
+	if src.parked && !anim_unpark(src) {
+		anim_drop(w, id, generation)
+		return result
+	}
 	frame, shown, got := anim_take(src)
 	if !got {
 		anim_drop(w, id, generation)
@@ -186,7 +210,57 @@ anim_next_frame :: proc(w: ^Decode_Worker, id: Image_Key, generation: u64) -> De
 	}
 	result.ok = true
 	result.shown = shown
+	anims_trim(w, id)
 	return result
+}
+
+// anims_trim lets go of the decoders of the animations that have gone longest
+// without a frame being asked for, while more than ANIM_LIVE_MAX have one,
+// but never of `keep` or of one that was used less than ANIM_IDLE ago.
+@(private = "file")
+anims_trim :: proc(w: ^Decode_Worker, keep: Image_Key) {
+	now := time.tick_now()
+	for {
+		live := 0
+		oldest: ^Anim_Source
+		oldest_id: Image_Key
+		for id, &src in w.anims {
+			if src.parked {
+				continue
+			}
+			live += 1
+			if id == keep || time.tick_diff(src.used, now) < ANIM_IDLE {
+				continue
+			}
+			if oldest == nil || time.tick_diff(src.used, oldest.used) < 0 {
+				oldest, oldest_id = &src, id
+			}
+		}
+		if live <= ANIM_LIVE_MAX || oldest == nil {
+			return
+		}
+		if oldest.is_gif {
+			anim_source_close(oldest)
+			delete_key(&w.anims, oldest_id)
+		} else {
+			webp.anim_close(oldest.dec) // the bytes stay, see anim_unpark
+			oldest.dec = {}
+			oldest.parked = true
+		}
+	}
+}
+
+// anim_unpark opens a parked WebP's decoder again, at its first frame.
+@(private = "file")
+anim_unpark :: proc(src: ^Anim_Source) -> bool {
+	ok: bool
+	src.dec, _, ok = webp.anim_open(src.data)
+	if !ok {
+		return false
+	}
+	src.parked = false
+	src.ended = 0
+	return true
 }
 
 // anim_drop stops playing `id`, if it is the animation of `generation`.
@@ -221,7 +295,7 @@ anim_source_close :: proc(src: ^Anim_Source) {
 // source_next is webp.anim_next for either kind of animation.
 @(private = "file")
 source_next :: proc(src: ^Anim_Source) -> (pixels: []u8, ends: int, next: webp.Anim_Next) {
-	if src.gif == nil {
+	if !src.is_gif {
 		return webp.anim_next(src.dec, src.info)
 	}
 	if src.gif_next >= src.info.frames {
@@ -237,7 +311,7 @@ source_next :: proc(src: ^Anim_Source) -> (pixels: []u8, ends: int, next: webp.A
 // source_reset starts either kind of animation again from its first frame.
 @(private = "file")
 source_reset :: proc(src: ^Anim_Source) {
-	if src.gif == nil {
+	if !src.is_gif {
 		webp.anim_reset(src.dec)
 	}
 	src.gif_next, src.gif_ends = 0, 0

@@ -2,6 +2,7 @@
 package client
 
 import "core:slice"
+import "common:gif"
 import "core:testing"
 import "core:time"
 
@@ -231,4 +232,61 @@ test_paste_animation_ext :: proc(t: ^testing.T) {
 clipboard_image_free :: proc(r: ^Decode_Result) {
 	delete(r.image.pixels)
 	r.image = {}
+}
+
+// Past ANIM_LIVE_MAX, the decoders of the animations nobody has asked a frame
+// of for a while are let go of. A WebP that is asked for again starts over; a
+// GIF has ended.
+@(test)
+test_anims_trimmed :: proc(t: ^testing.T) {
+	for data in ([?][]u8{ANIM, GIF}) {
+		w: Decode_Worker
+		defer anims_destroy(&w)
+
+		count := ANIM_LIVE_MAX + 3
+		for i in 0 ..< count {
+			first, is_anim := anim_start(&w, job_of(data, u64(i)))
+			clipboard_image_free(&first)
+			testing.expect(t, is_anim)
+			// Played for a while, and then not drawn.
+			if src, ok := &w.anims[pic(u64(i))]; ok {
+				src.used = time.tick_add(src.used, -time.Minute)
+			}
+		}
+		// The animations that just started were not idle, so none was let go of
+		// until now.
+		r := anim_next_frame(&w, pic(0), 1)
+		clipboard_image_free(&r)
+		if gif.is_gif(data) {
+			testing.expect_value(t, len(w.anims), ANIM_LIVE_MAX)
+			// One that was let go of has ended: no frame.
+			for i in 0 ..< count {
+				if pic(u64(i)) not_in w.anims {
+					gone := anim_next_frame(&w, pic(u64(i)), 1)
+					defer clipboard_image_free(&gone)
+					testing.expect(t, !gone.ok && gone.frame)
+					break
+				}
+			}
+			continue
+		}
+		parked := 0
+		for _, src in w.anims {
+			if src.parked {
+				parked += 1
+			}
+		}
+		testing.expect_value(t, parked, count - ANIM_LIVE_MAX)
+
+		// One that was let go of plays again, from its first frame.
+		for id, src in w.anims {
+			if src.parked {
+				again := anim_next_frame(&w, id, 1)
+				defer clipboard_image_free(&again)
+				testing.expect(t, again.ok)
+				testing.expect_value(t, first_pixel(again), [4]u8{255, 0, 0, 255})
+				break
+			}
+		}
+	}
 }
