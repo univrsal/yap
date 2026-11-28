@@ -3,6 +3,7 @@ package audio
 import "base:runtime"
 import log "common:wlog"
 import "core:encoding/endian"
+import "core:math"
 import "core:slice"
 import "core:strings"
 import "core:sync"
@@ -21,7 +22,8 @@ import "client:audio/opus"
 
 Sound_Clip :: struct {
 	name:     string,
-	samples:  []f32, // at SAMPLE_RATE, `channels` (1 or 2) interleaved
+	samples:  []i16, // at SAMPLE_RATE, `channels` (1 or 2) interleaved; 16-bit
+	// rather than float, which is half the memory for every sound kept
 	channels: int,
 	refs:     int,
 }
@@ -90,6 +92,7 @@ sound_acquire :: proc(name: string) -> ^Sound_Clip {
 		log.errorf("audio: %s: %s", name, err)
 		return nil
 	}
+	defer delete(samples)
 	return store_add(name, samples, channels)
 }
 
@@ -125,7 +128,7 @@ sound_custom_add :: proc(name: string, samples: []f32, channels: int) {
 		return
 	}
 	limit := min(len(samples), SOUND_MAX_SECONDS * SAMPLE_RATE * channels)
-	clip := store_add(name, slice.clone(samples[:limit]), channels)
+	clip := store_add(name, samples[:limit], channels)
 	store.custom[clip.name] = clip
 }
 
@@ -309,8 +312,6 @@ decode_ogg_opus :: proc(data: []u8, name: string) -> (samples: []f32, channels: 
 	return samples[:filled], channels
 }
 
-// store_add adds a sound with one reference. Call with the mutex held and
-// the store's allocator.
 // to_mono returns a mono copy of stereo samples whose channels are the same
 // throughout, and nil for any others.
 @(private = "file")
@@ -328,12 +329,30 @@ to_mono :: proc(stereo: []f32) -> []f32 {
 	return mono
 }
 
+// to_pcm converts samples to 16-bit.
+@(private = "file")
+to_pcm :: proc(samples: []f32) -> []i16 {
+	pcm := make([]i16, len(samples))
+	for s, i in samples {
+		pcm[i] = i16(math.round(clamp(s, -1, 1) * 32767))
+	}
+	return pcm
+}
+
+// from_pcm is a 16-bit sample as the float it is mixed as.
+from_pcm :: #force_inline proc "contextless" (s: i16) -> f32 {
+	return f32(s) * (1.0 / 32768.0)
+}
+
+// store_add adds a sound with one reference, keeping a 16-bit copy of
+// `samples`, which the caller still owns. Call with the mutex held and the
+// store's allocator.
 @(private = "file")
 store_add :: proc(name: string, samples: []f32, channels: int) -> ^Sound_Clip {
 	clip := new(Sound_Clip)
 	clip^ = {
 		name     = strings.clone(name),
-		samples  = samples,
+		samples  = to_pcm(samples),
 		channels = channels,
 		refs     = 1,
 	}

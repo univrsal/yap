@@ -156,7 +156,7 @@ test_notification_tail :: proc(t: ^testing.T) {
 
 @(test)
 test_notification_volume :: proc(t: ^testing.T) {
-	clip := []f32{0.8, -0.4}
+	clip := []i16{16384, -8192} // 0.5, -0.25
 	sounds := Notification_Sounds {
 		playing = {0 = {clip, 2, 0}},
 		playing_count = 1,
@@ -164,7 +164,7 @@ test_notification_volume :: proc(t: ^testing.T) {
 	}
 	mix: [2]f32
 	notifications_mix(&sounds, mix[:])
-	testing.expect_value(t, mix, [2]f32{0.2, -0.1})
+	testing.expect_value(t, mix, [2]f32{0.125, -0.0625})
 
 	// A mono sound goes to both sides.
 	mono := Notification_Sounds {
@@ -174,20 +174,20 @@ test_notification_volume :: proc(t: ^testing.T) {
 	}
 	both: [4]f32
 	notifications_mix(&mono, both[:])
-	testing.expect_value(t, both, [4]f32{0.4, 0.4, -0.2, -0.2})
+	testing.expect_value(t, both, [4]f32{0.25, 0.25, -0.125, -0.125})
 	testing.expect_value(t, mono.playing_count, 0)
 }
 
 // Sounds play over each other rather than one after the other.
 @(test)
 test_notifications_overlap :: proc(t: ^testing.T) {
-	samples: [MAX_PLAYING + 1][4]f32
+	samples: [MAX_PLAYING + 1][4]i16
 	clips: [MAX_PLAYING + 1]Sound_Clip
 	s := Notification_Sounds {
 		volume = 1,
 	}
 	for &clip, i in clips {
-		samples[i] = 0.1 * f32(i + 1)
+		samples[i] = i16(3277 * (i + 1)) // about 0.1 * (i + 1)
 		clip = {
 			samples  = samples[i][:],
 			channels = 1,
@@ -201,7 +201,7 @@ test_notifications_overlap :: proc(t: ^testing.T) {
 	notification_play(&s, second)
 	mix: [2]f32
 	notifications_mix(&s, mix[:])
-	testing.expect(t, abs(mix[0] - 0.3) < 1e-6, "the two sounds weren't mixed")
+	testing.expect(t, abs(mix[0] - 0.3) < 1e-3, "the two sounds weren't mixed")
 	testing.expect_value(t, s.playing_count, 2)
 
 	// The same sound again starts over, and is not played twice.

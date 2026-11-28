@@ -24,11 +24,11 @@ Notification_Sounds :: struct {
 	playing_count: int,
 }
 
-// Playing is (part of) a sound being played: its samples, interleaved with
-// its own channel count. A mono sound goes to both speakers as it is mixed,
-// so it is only kept once.
+// Playing is (part of) a sound being played: its samples (16-bit, see
+// Sound_Clip), interleaved with its own channel count. A mono sound goes to
+// both speakers as it is mixed, so it is only kept once.
 Playing :: struct {
-	samples:  []f32,
+	samples:  []i16,
 	channels: int,
 	position: int, // in samples
 }

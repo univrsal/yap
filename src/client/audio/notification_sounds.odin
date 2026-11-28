@@ -146,7 +146,7 @@ notifications_mix :: proc(s: ^Notification_Sounds, mix: []f32) {
 			if !s.loop_quiet {
 				for c in 0 ..< CHANNELS {
 					mix[f * CHANNELS + c] +=
-						loop.samples[loop.position + min(c, loop.channels - 1)] * s.volume
+						from_pcm(loop.samples[loop.position + min(c, loop.channels - 1)]) * s.volume
 				}
 			}
 			loop.position = (loop.position + loop.channels) % len(loop.samples)
@@ -159,7 +159,8 @@ notifications_mix :: proc(s: ^Notification_Sounds, mix: []f32) {
 		for f in 0 ..< count {
 			for c in 0 ..< CHANNELS {
 				mix[f * CHANNELS + c] +=
-					p.samples[p.position + f * p.channels + min(c, p.channels - 1)] * s.volume
+					from_pcm(p.samples[p.position + f * p.channels + min(c, p.channels - 1)]) *
+					s.volume
 			}
 		}
 		p.position += count * p.channels
