@@ -158,6 +158,9 @@ run_ui :: proc(opt: Options) -> bool {
 				delete(p.text)
 			}
 		}
+		// Nothing may keep temp memory past an iteration: cached rows copy what
+		// they show (see layout_update).
+		free_all(context.temp_allocator)
 	}
 	return true
 }

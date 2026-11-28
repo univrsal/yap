@@ -324,3 +324,29 @@ test_a_narrow_pane_shows_nothing_rather_than_breaking :: proc(t: ^testing.T) {
 	defer layout_destroy(&l)
 	testing.expect_value(t, len(l.rows), 0)
 }
+
+// The rows are kept between frames, and the temp allocator is emptied every
+// iteration of the main loop, so they may not point into either it or the View.
+@(test)
+test_rows_survive_the_temp_allocator_and_a_profile_change :: proc(t: ^testing.T) {
+	v := test_view()
+	defer conn.view_destroy(&v)
+	add_account(&v, 2, "anna")
+	add_message(&v, 1, 10, 2, T0, "hello **world** there")
+	l := layout(&v)
+	defer layout_destroy(&l)
+	free_all(context.temp_allocator)
+	// Fill the memory that was just given back, and the View's name too.
+	for _ in 0 ..< 64 {
+		junk := make([]u8, 256, context.temp_allocator)
+		for &b in junk {
+			b = 'X'
+		}
+	}
+	acc := &v.accounts[2]
+	for &b in transmute([]u8)acc.display {
+		b = 'Q'
+	}
+	rows := rows_text(&l)
+	testing.expect_value(t, rows[2], "22:13 anna hello world there")
+}

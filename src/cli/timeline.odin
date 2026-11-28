@@ -298,7 +298,7 @@ build_rows :: proc(
 						int(f.done * 100 / max(f.size, 1)),
 					)
 				}
-				lines := styled_lines(text, nil, text_w, theme.dim)
+				lines := styled_lines(text, nil, text_w, theme.dim, context.allocator)
 				for line, j in lines {
 					first := Seg{"sending", theme.dim} if j == 0 else Seg{"", theme.dim}
 					lead := fmt.aprintf("%-*s", text_x, first.text)
@@ -407,7 +407,10 @@ add_message :: proc(
 	if merged {
 		head = {{strings.repeat(" ", text_x), {}}}
 	} else {
-		name := tui.cut_to_width(sender_name(v, m), name_w)
+		// Copied into the layout's arena: sender_name and cut_to_width return
+		// slices of the View's strings, which are freed or reused when a profile
+		// changes, while the rows live on until the next layout.
+		name := strings.clone(tui.cut_to_width(sender_name(v, m), name_w))
 		pad := strings.repeat(" ", name_w - tui.string_width(name))
 		nstyle :=
 			theme.own_name if m.sender == v.me && m.kind != .System else name_style(u64(m.sender))
@@ -425,13 +428,13 @@ add_message :: proc(
 	case .Deleted in m.flags:
 		lines = {{{"message deleted", {fg = theme.dim.fg, attrs = {.Italic}}}}}
 	case m.kind == .System:
-		lines = styled_lines(conn.system_line(v, m), nil, text_w, theme.dim)
+		lines = styled_lines(conn.system_line(v, m), nil, text_w, theme.dim, context.allocator)
 		kind = .System
 	case m.kind == .File && len(m.files) == 0:
 		lines = {{{fmt.aprintf("📎 %s  %s", m.text, human_size(m.file_size)), {}}}}
 	case:
 		shown, spans := shown_text(v, m)
-		lines = styled_lines(shown, spans, text_w, {})
+		lines = styled_lines(shown, spans, text_w, {}, context.allocator)
 	}
 	if len(lines) == 0 {
 		lines = {{}}
