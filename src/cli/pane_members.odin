@@ -47,6 +47,11 @@ member_rows :: proc(v: ^conn.View) -> (rows: []Member_Row, loading: bool) {
 				break
 			}
 		}
+		// A person of the bridged site has no connection; the server's activity
+		// says whether the site's presence list has them.
+		if acc, ok := v.accounts[id]; ok && .Bridged in acc.flags && acc.activity != .Offline {
+			row.online = true
+		}
 		row.group = max(int)
 		if r := conn.top_role(v, id); row.online && r >= 0 {
 			row.group = r

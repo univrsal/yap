@@ -5176,3 +5176,33 @@ test_the_plain_marks_are_one_cell_wide :: proc(t: ^testing.T) {
 		testing.expect_value(t, tui.string_width(step), 1)
 	}
 }
+
+@(test)
+test_a_bridged_person_is_here_when_the_server_says_so :: proc(t: ^testing.T) {
+	f: Fixture
+	fixture(&f, 120, 20)
+	defer fixture_destroy(&f)
+	with_members(&f)
+	// Anna has no connection; she is a person of the bridged site.
+	anna := f.v.accounts[2]
+	anna.flags += {.Bridged}
+	anna.activity = .Online
+	f.v.accounts[2] = anna
+	frame(&f)
+	rows := screen(&f)
+	testing.expect(t, strings.contains(rows[0], "Members  4/4"), rows[0])
+	testing.expect(t, !screen_has(&f, "○ anna"), "anna is shown as gone")
+
+	// The presence list of the site no longer has her.
+	anna.activity = .Offline
+	f.v.accounts[2] = anna
+	frame(&f)
+	testing.expect(t, strings.contains(screen(&f)[0], "Members  3/4"), screen(&f)[0])
+
+	// Not a bridged person: an activity alone does not make anyone here.
+	anna.flags -= {.Bridged}
+	anna.activity = .Online
+	f.v.accounts[2] = anna
+	frame(&f)
+	testing.expect(t, strings.contains(screen(&f)[0], "Members  3/4"), screen(&f)[0])
+}
