@@ -1168,7 +1168,7 @@ test_groups_are_listed_by_their_members :: proc(t: ^testing.T) {
 	dm.members[0], dm.members[1] = 3, 4
 	append(&f.v.dms, dm)
 	frame(&f)
-	testing.expect(t, screen_has(&f, "◆ ben, cy"))
+	testing.expect(t, screen_has(&f, tcat(icons.unread, " ben, cy")))
 }
 
 @(test)
@@ -1284,7 +1284,7 @@ test_the_member_list_shows_who_is_here_first :: proc(t: ^testing.T) {
 	// us (always here), then the others online by name, then those away.
 	testing.expect(t, strings.contains(rows[1], "● ben"), rows[1])
 	testing.expect(t, strings.contains(rows[2], "● me"), rows[2])
-	testing.expect(t, strings.contains(rows[3], "● Zoe ★"), rows[3])
+	testing.expect(t, strings.contains(rows[3], tcat("● Zoe ", icons.role)), rows[3])
 	testing.expect(t, strings.contains(rows[4], "○ anna"), rows[4])
 	// Away has its own colour, and gone is dim.
 	testing.expect(
@@ -1423,9 +1423,9 @@ test_a_dm_has_a_call_button :: proc(t: ^testing.T) {
 	add_message(&f.v, 50, 9, 2, T0, "hi")
 	f.v.viewing = 50
 	frame(&f)
-	testing.expect(t, strings.contains(screen(&f)[0], "📞 Call"))
+	testing.expect(t, strings.contains(screen(&f)[0], tcat(icons.call, " Call")))
 	discard(&f)
-	x := col_of(&f, 0, "📞")
+	x := col_of(&f, 0, icons.call)
 	click(&f, x + 3, 0)
 	cmds := take(&f)
 	cc, ok := find_cmd(conn.Call_Command, cmds)
@@ -1454,7 +1454,7 @@ test_a_dm_has_a_call_button :: proc(t: ^testing.T) {
 		peer   = 2,
 	}
 	frame(&f)
-	testing.expect(t, !strings.contains(screen(&f)[0], "📞 Call"))
+	testing.expect(t, !strings.contains(screen(&f)[0], tcat(icons.call, " Call")))
 }
 
 @(test)
@@ -1633,7 +1633,7 @@ test_clicking_the_replies_opens_the_thread :: proc(t: ^testing.T) {
 	a_thread(&f)
 	frame(&f)
 	discard(&f)
-	click(&f, 60, row_of(&f, "↩ 2 replies"))
+	click(&f, 60, row_of(&f, tcat(icons.thread, " 2 replies")))
 	testing.expect_value(t, f.app.thread, 10)
 	cmds := take(&f)
 	tc, ok := find_cmd(conn.Thread_Command, cmds)
@@ -1670,7 +1670,7 @@ test_a_narrow_screen_shows_the_thread_instead :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, count, 1) // the thread's root; the messages are covered
 	testing.expect(t, screen_has(&f, "Thread"))
-	testing.expect(t, screen_has(&f, "✕ close"))
+	testing.expect(t, screen_has(&f, tcat(icons.close, " close")))
 	// The message box is still there.
 	testing.expect(t, f.app.cursor_shown)
 }
@@ -1721,7 +1721,7 @@ test_closing_a_thread :: proc(t: ^testing.T) {
 	open_thread(&f.app, 10)
 	frame(&f)
 	discard(&f)
-	y := row_of(&f, "✕ close")
+	y := row_of(&f, tcat(icons.close, " close"))
 	click(&f, 130 - 4, y)
 	testing.expect_value(t, f.app.thread, 0)
 }
@@ -2523,15 +2523,15 @@ test_files_show_how_saving_goes :: proc(t: ^testing.T) {
 		size = 1000,
 	}
 	frame(&f)
-	testing.expect(t, screen_has(&f, "📎 a.png  1000 B"))
-	testing.expect(t, !screen_has(&f, "⇩"))
+	testing.expect(t, screen_has(&f, tcat(icons.file, " a.png  1000 B")))
+	testing.expect(t, !screen_has(&f, icons.down))
 	f.v.saves[71] = {
 		state = .Receiving,
 		size  = 1000,
 		done  = 500,
 	}
 	frame(&f)
-	testing.expect(t, screen_has(&f, "⇩ 50%"))
+	testing.expect(t, screen_has(&f, tcat(icons.down, " 50%")))
 	f.v.saves[71] = {
 		state = .Done,
 		size  = 1000,
@@ -2539,7 +2539,7 @@ test_files_show_how_saving_goes :: proc(t: ^testing.T) {
 		path  = strings.clone("/tmp/a.png"),
 	}
 	frame(&f)
-	testing.expect(t, screen_has(&f, "✔ saved to /tmp/a.png"))
+	testing.expect(t, screen_has(&f, tcat(icons.ok, " saved to /tmp/a.png")))
 	delete(f.v.saves[71].path)
 	f.v.saves[71] = {
 		state = .Failed,
@@ -2562,10 +2562,10 @@ test_uploads_show_how_far_they_are :: proc(t: ^testing.T) {
 	some_chat(&f)
 	append(&f.v.outbox, conn.View_Pending{conv = 1, text = strings.clone("here"), files = files})
 	frame(&f)
-	testing.expect(t, screen_has(&f, "📎 big.zip  25%"))
+	testing.expect(t, screen_has(&f, tcat(icons.file, " big.zip  25%")))
 	f.v.outbox[0].files[0].done = 3000
 	frame(&f)
-	testing.expect(t, screen_has(&f, "📎 big.zip  75%"))
+	testing.expect(t, screen_has(&f, tcat(icons.file, " big.zip  75%")))
 }
 
 @(private = "file")
@@ -3413,9 +3413,9 @@ test_channels_with_voice_have_a_door_and_show_who_is_in_it :: proc(t: ^testing.T
 	frame(&f)
 	rows := screen(&f)
 	testing.expect(t, strings.contains(rows[2], "# general ♪"), rows[2])
-	testing.expect(t, strings.contains(rows[3], "▸ me"), rows[3])
-	testing.expect(t, strings.contains(rows[4], "▸ anna"), rows[4])
-	testing.expect(t, strings.contains(rows[5], "▸ ben (muted)"), rows[5])
+	testing.expect(t, strings.contains(rows[3], tcat(icons.arrow_r, " me")), rows[3])
+	testing.expect(t, strings.contains(rows[4], tcat(icons.arrow_r, " anna")), rows[4])
+	testing.expect(t, strings.contains(rows[5], tcat(icons.arrow_r, " ben (muted)")), rows[5])
 	testing.expect(t, !strings.contains(rows[6], "♪"), rows[6])
 	testing.expect(t, !strings.contains(rows[7], "♪"), rows[7])
 }
@@ -3562,7 +3562,7 @@ test_the_status_bar_shows_voice :: proc(t: ^testing.T) {
 	frame(&f)
 	last := screen(&f)[f.buf.h - 1]
 	testing.expect(t, strings.contains(last, "♪ #general"), last)
-	testing.expect(t, strings.contains(last, "▆") || strings.contains(last, "▅"), last)
+	testing.expect(t, strings.contains(last, icons.levels[5]) || strings.contains(last, icons.levels[4]), last)
 	f.app.muted = true
 	frame(&f)
 	testing.expect(t, strings.contains(screen(&f)[f.buf.h - 1], "muted"))
@@ -3704,9 +3704,9 @@ test_the_settings_dialog_shows_and_changes_the_voice :: proc(t: ^testing.T) {
 	testing.expect(t, f.app.want_devices) // the loop lists the devices
 	frame(&f)
 	testing.expect(t, screen_has(&f, "Microphone"))
-	testing.expect(t, screen_has(&f, "◂ Mic A ▸"))
-	testing.expect(t, screen_has(&f, "◂ (system default) ▸"))
-	testing.expect(t, screen_has(&f, "◂ voice ▸"))
+	testing.expect(t, screen_has(&f, tcat(icons.arrow_l, " Mic A ", icons.arrow_r)))
+	testing.expect(t, screen_has(&f, tcat(icons.arrow_l, " (system default) ", icons.arrow_r)))
+	testing.expect(t, screen_has(&f, tcat(icons.arrow_l, " voice ", icons.arrow_r)))
 	// Right on the microphone: the next one; it is applied and saved.
 	press(&f, .Right)
 	testing.expect_value(t, f.app.voice_settings.input_device, "Mic B")
@@ -4230,7 +4230,7 @@ test_pictures_are_off_unless_asked_for :: proc(t: ^testing.T) {
 	frame(&f)
 	frame(&f)
 	testing.expect(t, !screen_has(&f, "▀"))
-	testing.expect(t, screen_has(&f, "📎 pic.png"))
+	testing.expect(t, screen_has(&f, tcat(icons.file, " pic.png")))
 	_, asked := find_cmd(conn.Attach_Preview_Command, take(&f))
 	testing.expect(t, !asked)
 }
@@ -4247,7 +4247,7 @@ test_a_picture_that_cannot_be_decoded_stays_a_file :: proc(t: ^testing.T) {
 	frame(&f)
 	testing.expect(t, !screen_has(&f, "▀"))
 	testing.expect(t, !screen_has(&f, "loading the picture"))
-	testing.expect(t, screen_has(&f, "📎 pic.png"))
+	testing.expect(t, screen_has(&f, tcat(icons.file, " pic.png")))
 	discard(&f)
 }
 
@@ -4497,15 +4497,15 @@ test_the_picker_goes_through_the_kinds_of_emoji :: proc(t: ^testing.T) {
 	frame(&f)
 	open_emoji_insert(&f.app)
 	frame(&f)
-	testing.expect(t, screen_has(&f, "◂ Common ▸"))
+	testing.expect(t, screen_has(&f, tcat(icons.arrow_l, " Common ", icons.arrow_r)))
 	press(&f, .Tab)
 	frame(&f)
-	testing.expect(t, screen_has(&f, "◂ Smileys ▸"))
+	testing.expect(t, screen_has(&f, tcat(icons.arrow_l, " Smileys ", icons.arrow_r)))
 	testing.expect_value(t, picker_items(&f.app)[0].send, "😀")
 	press(&f, .Tab, {.Shift})
 	press(&f, .Tab, {.Shift}) // back past the first: round to the last
 	frame(&f)
-	testing.expect(t, screen_has(&f, "◂ Flags ▸"))
+	testing.expect(t, screen_has(&f, tcat(icons.arrow_l, " Flags ", icons.arrow_r)))
 	// The mouse arrows do it too.
 	for h in f.app.hits {
 		if h.kind == .Picker_Tab && h.id == 1 {
@@ -5130,4 +5130,79 @@ test_completing_emoji_shortcodes :: proc(t: ^testing.T) {
 		frame(&f)
 		testing.expect(t, !f.app.completion.active, text)
 	}
+}
+
+@(private = "file")
+test_env: map[string]string
+
+@(private = "file")
+test_getenv :: proc(name: string) -> string {
+	return test_env[name]
+}
+
+@(test)
+test_icons_follow_the_terminal_and_the_override :: proc(t: ^testing.T) {
+	defer delete(test_env)
+	// Nothing says what the terminal is: only Windows is careful.
+	default := ICONS_PLAIN when ODIN_OS == .Windows else ICONS_EMOJI
+	testing.expect_value(t, icons_for(test_getenv), default)
+
+	// Terminals on Windows that draw emoji tell by their environment.
+	for name in ([]string{"WT_SESSION", "TERM_PROGRAM", "WEZTERM_EXECUTABLE", "ALACRITTY_LOG", "KITTY_WINDOW_ID"}) {
+		clear(&test_env)
+		test_env[name] = "x"
+		testing.expect_value(t, icons_for(test_getenv), ICONS_EMOJI)
+	}
+
+	// The override wins either way.
+	clear(&test_env)
+	test_env["WT_SESSION"] = "x"
+	test_env["YAP_CLI_ICONS"] = "plain"
+	testing.expect_value(t, icons_for(test_getenv), ICONS_PLAIN)
+	clear(&test_env)
+	test_env["YAP_CLI_ICONS"] = "emoji"
+	testing.expect_value(t, icons_for(test_getenv), ICONS_EMOJI)
+}
+
+// The marks are laid out as one cell each (the emoji of the file, pin and call
+// marks are two, and the drawing takes that into account).
+@(test)
+test_the_plain_marks_are_one_cell_wide :: proc(t: ^testing.T) {
+	set := ICONS_PLAIN
+	for mark, name in ([]string{set.file, set.pin, set.call, set.reply, set.thread, set.edit, set.close, set.ok, set.fail, set.down, set.unread, set.arrow_l, set.arrow_r, set.quote_bar, set.role}) {
+		testing.expectf(t, tui.string_width(mark) == 1, "mark %d (%q) is not one cell", name, mark)
+	}
+	for step in set.levels {
+		testing.expect_value(t, tui.string_width(step), 1)
+	}
+}
+
+@(test)
+test_a_bridged_person_is_here_when_the_server_says_so :: proc(t: ^testing.T) {
+	f: Fixture
+	fixture(&f, 120, 20)
+	defer fixture_destroy(&f)
+	with_members(&f)
+	// Anna has no connection; she is a person of the bridged site.
+	anna := f.v.accounts[2]
+	anna.flags += {.Bridged}
+	anna.activity = .Online
+	f.v.accounts[2] = anna
+	frame(&f)
+	rows := screen(&f)
+	testing.expect(t, strings.contains(rows[0], "Members  4/4"), rows[0])
+	testing.expect(t, !screen_has(&f, "○ anna"), "anna is shown as gone")
+
+	// The presence list of the site no longer has her.
+	anna.activity = .Offline
+	f.v.accounts[2] = anna
+	frame(&f)
+	testing.expect(t, strings.contains(screen(&f)[0], "Members  3/4"), screen(&f)[0])
+
+	// Not a bridged person: an activity alone does not make anyone here.
+	anna.flags -= {.Bridged}
+	anna.activity = .Online
+	f.v.accounts[2] = anna
+	frame(&f)
+	testing.expect(t, strings.contains(screen(&f)[0], "Members  3/4"), screen(&f)[0])
 }

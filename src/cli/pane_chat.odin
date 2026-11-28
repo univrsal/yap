@@ -49,7 +49,7 @@ draw_title :: proc(a: ^App, b: ^tui.Buffer, r: tui.Rect) {
 			)
 		}
 	} else if dm := viewed_dm(v); dm != nil {
-		mark := "◆ " if dm.count > 0 else "@ "
+		mark := tcat(icons.unread, " ") if dm.count > 0 else "@ "
 		x = tui.put_string(b, x, r.y, mark, dim, r.x + r.w)
 		tui.put_string(b, x, r.y, conn.dm_name(v, dm), bold, r.x + r.w)
 	} else if v.viewing == 0 {
@@ -57,7 +57,7 @@ draw_title :: proc(a: ^App, b: ^tui.Buffer, r: tui.Rect) {
 	}
 	// A button to call the other person of a DM.
 	if peer := dm_peer(v); peer != 0 && can_call(a, peer) && v.status == .Connected {
-		label := " 📞 Call "
+		label := tcat(" ", icons.call, " Call ")
 		w := tui.string_width(label)
 		x0 := r.x + r.w - w - 1
 		tui.put_string(
@@ -187,7 +187,7 @@ draw_thread :: proc(a: ^App, b: ^tui.Buffer, g: Geometry) {
 		{fg = theme.bar.fg, bg = theme.bar.bg, attrs = {.Bold}},
 		r.x + r.w,
 	)
-	close := " ✕ close "
+	close := tcat(" ", icons.close, " close ")
 	cx := r.x + r.w - tui.string_width(close)
 	tui.put_string(b, cx, r.y, close, theme.bar, r.x + r.w)
 	append(&a.hits, Hit{{cx, r.y, tui.string_width(close), 1}, .Close_Thread, 0, ""})
@@ -229,22 +229,22 @@ draw_info :: proc(a: ^App, b: ^tui.Buffer, r: tui.Rect) {
 	max_x := r.x + r.w
 	switch {
 	case a.editing != 0:
-		tui.put_string(b, x, r.y, "✎ Editing your message (Esc to cancel)", theme.mention, max_x)
+		tui.put_string(b, x, r.y, tcat(icons.edit, " Editing your message (Esc to cancel)"), theme.mention, max_x)
 	case a.thread != 0 && a.reply_to == 0:
 		tui.put_string(
 			b,
 			x,
 			r.y,
-			"↪ Writing in the thread (Esc closes it)",
+			tcat(icons.reply, " Writing in the thread (Esc closes it)"),
 			theme.mention,
 			max_x,
 		)
 	case a.reply_to != 0:
-		text := fmt.tprintf("↪ Replying to %s (Esc to cancel)", a.reply_name)
+		text := fmt.tprintf(tcat(icons.reply, " Replying to %s (Esc to cancel)"), a.reply_name)
 		tui.put_string(b, x, r.y, text, theme.mention, max_x)
 	case len(a.attached) > 0:
 		text := fmt.tprintf(
-			"📎 %d file(s) will go with the next message (/unattach removes them)",
+			tcat(icons.file, " %d file(s) will go with the next message (/unattach removes them)"),
 			len(a.attached),
 		)
 		tui.put_string(b, x, r.y, text, theme.mention, max_x)

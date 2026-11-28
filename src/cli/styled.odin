@@ -33,7 +33,8 @@ draw_segs :: proc(b: ^tui.Buffer, x, y: int, segs: []Seg, max_x := -1) -> int {
 // out, see richtext.mentions_display) into lines of segments at most `width`
 // cells wide: markdown becomes styles, quotes get a bar, long lines are wrapped,
 // and list items are wrapped under their text. Everything is allocated with
-// `allocator`, which should be an arena or the temp allocator.
+// `allocator`, which should be an arena or the temp allocator. The segments' text
+// is copied too, so the result does not depend on `shown` or the parse's memory.
 styled_lines :: proc(
 	shown: string,
 	spans: []richtext.Mention_Span,
@@ -65,7 +66,7 @@ styled_lines :: proc(
 		for w, i in wrapped {
 			segs := make([dynamic]Seg)
 			for _ in 0 ..< line.quote {
-				append(&segs, Seg{"▎ ", theme.quote})
+				append(&segs, Seg{cat(icons.quote_bar, " "), theme.quote})
 			}
 			if i > 0 && indent > 0 {
 				append(
@@ -99,12 +100,12 @@ add_styled :: proc(
 		}
 		s := style_at(rt, spans, line, i, base)
 		if s != current {
-			append(segs, Seg{rt.text[piece_start:i], current})
+			append(segs, Seg{strings.clone(rt.text[piece_start:i]), current})
 			piece_start, current = i, s
 		}
 	}
 	if piece_start < end {
-		append(segs, Seg{rt.text[piece_start:end], current})
+		append(segs, Seg{strings.clone(rt.text[piece_start:end]), current})
 	}
 }
 

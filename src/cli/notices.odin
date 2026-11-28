@@ -108,7 +108,7 @@ incoming_call_text :: proc(v: ^conn.View) -> string {
 	if acc, ok := v.accounts[v.call.peer]; ok {
 		name = acc.display
 	}
-	return fmt.tprintf("📞 %s is calling — /answer or /hangup", name)
+	return fmt.tprintf(tcat(icons.call, " %s is calling — /answer or /hangup"), name)
 }
 
 

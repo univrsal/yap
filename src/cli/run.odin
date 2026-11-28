@@ -39,6 +39,7 @@ run_ui :: proc(opt: Options) -> bool {
 		return false
 	}
 	term: tui.Terminal
+	icons = icons_for(os_getenv)
 	emoji_mode := emoji_width_mode()
 	configure_emoji_width(emoji_mode)
 	if !tui.terminal_open(&term) {
@@ -158,6 +159,9 @@ run_ui :: proc(opt: Options) -> bool {
 				delete(p.text)
 			}
 		}
+		// Nothing may keep temp memory past an iteration: cached rows copy what
+		// they show (see layout_update).
+		free_all(context.temp_allocator)
 	}
 	return true
 }

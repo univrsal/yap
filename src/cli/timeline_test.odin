@@ -148,9 +148,9 @@ test_reactions_threads_edits_and_pins :: proc(t: ^testing.T) {
 	l := layout(&v)
 	defer layout_destroy(&l)
 	rows := rows_text(&l)[2:]
-	testing.expect_value(t, rows[0], "22:13 anna hello (edited) 📌")
+	testing.expect_value(t, rows[0], tcat("22:13 anna hello (edited) ", icons.pin))
 	testing.expect_value(t, strings.trim_space(rows[1]), "👍 2   ❤ 1")
-	testing.expect_value(t, strings.trim_space(rows[2]), "↩ 3 replies")
+	testing.expect_value(t, strings.trim_space(rows[2]), tcat(icons.thread, " 3 replies"))
 	testing.expect_value(t, l.rows[3].kind, Row_Kind.Reactions)
 	testing.expect_value(t, l.rows[4].kind, Row_Kind.Thread)
 	// The reaction we made is told apart.
@@ -172,7 +172,7 @@ test_deleted_files_and_system_messages :: proc(t: ^testing.T) {
 	defer layout_destroy(&l)
 	rows := rows_text(&l)[2:]
 	testing.expect_value(t, rows[0], "22:13 anna message deleted")
-	testing.expect_value(t, rows[1], "22:16 anna 📎 report.pdf  3.5 MB")
+	testing.expect_value(t, rows[1], tcat("22:16 anna ", icons.file, " report.pdf  3.5 MB"))
 }
 
 @(test)
@@ -193,8 +193,8 @@ test_files_of_a_message :: proc(t: ^testing.T) {
 	l := layout(&v)
 	defer layout_destroy(&l)
 	rows := rows_text(&l)[2:]
-	testing.expect_value(t, strings.trim_space(rows[1]), "📎 a.png  100 B")
-	testing.expect_value(t, strings.trim_space(rows[2]), "📎 b.zip  2.0 KB")
+	testing.expect_value(t, strings.trim_space(rows[1]), tcat(icons.file, " a.png  100 B"))
+	testing.expect_value(t, strings.trim_space(rows[2]), tcat(icons.file, " b.zip  2.0 KB"))
 }
 
 @(test)
@@ -241,7 +241,7 @@ test_replies_say_what_they_reply_to :: proc(t: ^testing.T) {
 	l := layout(&v)
 	defer layout_destroy(&l)
 	rows := rows_text(&l)[2:]
-	testing.expect_value(t, strings.trim_space(rows[0]), "↪ anna: shall we ship?")
+	testing.expect_value(t, strings.trim_space(rows[0]), tcat(icons.reply, " anna: shall we ship?"))
 	testing.expect_value(t, l.rows[2].kind, Row_Kind.Reply_To)
 	testing.expect_value(t, rows[1], "22:14 ben  agreed")
 
@@ -323,4 +323,30 @@ test_a_narrow_pane_shows_nothing_rather_than_breaking :: proc(t: ^testing.T) {
 	l := layout(&v, 5)
 	defer layout_destroy(&l)
 	testing.expect_value(t, len(l.rows), 0)
+}
+
+// The rows are kept between frames, and the temp allocator is emptied every
+// iteration of the main loop, so they may not point into either it or the View.
+@(test)
+test_rows_survive_the_temp_allocator_and_a_profile_change :: proc(t: ^testing.T) {
+	v := test_view()
+	defer conn.view_destroy(&v)
+	add_account(&v, 2, "anna")
+	add_message(&v, 1, 10, 2, T0, "hello **world** there")
+	l := layout(&v)
+	defer layout_destroy(&l)
+	free_all(context.temp_allocator)
+	// Fill the memory that was just given back, and the View's name too.
+	for _ in 0 ..< 64 {
+		junk := make([]u8, 256, context.temp_allocator)
+		for &b in junk {
+			b = 'X'
+		}
+	}
+	acc := &v.accounts[2]
+	for &b in transmute([]u8)acc.display {
+		b = 'Q'
+	}
+	rows := rows_text(&l)
+	testing.expect_value(t, rows[2], "22:13 anna hello world there")
 }

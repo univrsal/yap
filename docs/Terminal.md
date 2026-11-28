@@ -146,6 +146,17 @@ clipboard. The config folder is the window client's (`%LOCALAPPDATA%\yap`), so
 the login, the trusted servers and the joined servers are shared with it, as on
 the other systems.
 
+## Icons on Windows
+
+The classic Windows console has fonts without emoji, so a paperclip or a
+pin would be a box. There `yap-cli` draws the icons (attachments, pins, replies,
+arrows, the owner and admin mark) with plain symbols of the old OEM code page,
+unless the environment says the terminal is a modern one: Windows Terminal
+(`WT_SESSION`), or one that sets `TERM_PROGRAM` (VS Code, WezTerm, mintty, Hyper),
+`WEZTERM_EXECUTABLE`, `ALACRITTY_LOG`, `ALACRITTY_SOCKET`, `KITTY_WINDOW_ID` or
+`WARP_IS_LOCAL_SHELL_SESSION`. `YAP_CLI_ICONS=emoji` or `plain` decides it, on
+any system.
+
 ## Emoji that shift a line (tmux)
 
 Terminals and tmux do not always count the same number of cells for an emoji,

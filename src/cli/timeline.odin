@@ -292,13 +292,13 @@ build_rows :: proc(
 				}
 				for f in p.files {
 					text = fmt.aprintf(
-						"%s\n📎 %s  %d%%",
+						cat("%s\n", icons.file, " %s  %d%%"),
 						text,
 						f.name,
 						int(f.done * 100 / max(f.size, 1)),
 					)
 				}
-				lines := styled_lines(text, nil, text_w, theme.dim)
+				lines := styled_lines(text, nil, text_w, theme.dim, context.allocator)
 				for line, j in lines {
 					first := Seg{"sending", theme.dim} if j == 0 else Seg{"", theme.dim}
 					lead := fmt.aprintf("%-*s", text_x, first.text)
@@ -381,12 +381,12 @@ reply_segs :: proc(v: ^conn.View, root: proto.Msg_Id, text_x: int, width: int) -
 	segs := make([]Seg, 2)
 	segs[0] = {lead, {}}
 	if !have {
-		segs[1] = {"↪ a reply in a thread", theme.dim}
+		segs[1] = {cat(icons.reply, " a reply in a thread"), theme.dim}
 		return segs
 	}
 	shown, _ := shown_text(v, r.msg)
 	one := richtext.one_line(shown)
-	body := fmt.aprintf("↪ %s: %s", sender_name(v, r.msg), one)
+	body := fmt.aprintf(cat(icons.reply, " %s: %s"), sender_name(v, r.msg), one)
 	body = tui.cut_to_width(body, max(width - text_x, 4))
 	segs[1] = {body, theme.dim}
 	return segs
@@ -407,7 +407,10 @@ add_message :: proc(
 	if merged {
 		head = {{strings.repeat(" ", text_x), {}}}
 	} else {
-		name := tui.cut_to_width(sender_name(v, m), name_w)
+		// Copied into the layout's arena: sender_name and cut_to_width return
+		// slices of the View's strings, which are freed or reused when a profile
+		// changes, while the rows live on until the next layout.
+		name := strings.clone(tui.cut_to_width(sender_name(v, m), name_w))
 		pad := strings.repeat(" ", name_w - tui.string_width(name))
 		nstyle :=
 			theme.own_name if m.sender == v.me && m.kind != .System else name_style(u64(m.sender))
@@ -425,13 +428,13 @@ add_message :: proc(
 	case .Deleted in m.flags:
 		lines = {{{"message deleted", {fg = theme.dim.fg, attrs = {.Italic}}}}}
 	case m.kind == .System:
-		lines = styled_lines(conn.system_line(v, m), nil, text_w, theme.dim)
+		lines = styled_lines(conn.system_line(v, m), nil, text_w, theme.dim, context.allocator)
 		kind = .System
 	case m.kind == .File && len(m.files) == 0:
-		lines = {{{fmt.aprintf("📎 %s  %s", m.text, human_size(m.file_size)), {}}}}
+		lines = {{{fmt.aprintf(cat(icons.file, " %s  %s"), m.text, human_size(m.file_size)), {}}}}
 	case:
 		shown, spans := shown_text(v, m)
-		lines = styled_lines(shown, spans, text_w, {})
+		lines = styled_lines(shown, spans, text_w, {}, context.allocator)
 	}
 	if len(lines) == 0 {
 		lines = {{}}
@@ -450,7 +453,7 @@ add_message :: proc(
 				append(&tail, Seg{" (edited)", theme.dim})
 			}
 			if .Pinned in m.flags {
-				append(&tail, Seg{" 📌", theme.dim})
+				append(&tail, Seg{cat(" ", icons.pin), theme.dim})
 			}
 			if len(tail) > 0 {
 				segs = concat_segs(segs, tail[:])
@@ -461,17 +464,17 @@ add_message :: proc(
 
 	pad := strings.repeat(" ", text_x)
 	for f in m.files {
-		text := fmt.aprintf("📎 %s  %s", f.name, human_size(f.size))
+		text := fmt.aprintf(cat(icons.file, " %s  %s"), f.name, human_size(f.size))
 		segs := []Seg{{pad, {}}, {text, {}}, {"", {}}}
 		if sv, saving := v.saves[f.blob]; saving && f.blob != 0 {
 			switch sv.state {
 			case .Asking, .Receiving:
 				pct := int(sv.done * 100 / max(sv.size, 1))
-				segs[2] = {fmt.aprintf("  ⇩ %d%%", pct), theme.mention}
+				segs[2] = {fmt.aprintf(cat("  ", icons.down, " %d%%"), pct), theme.mention}
 			case .Done:
-				segs[2] = {fmt.aprintf("  ✔ saved to %s", sv.path), theme.online}
+				segs[2] = {fmt.aprintf(cat("  ", icons.ok, " saved to %s"), sv.path), theme.online}
 			case .Failed:
-				segs[2] = {"  ✘ could not be saved", theme.error}
+				segs[2] = {cat("  ", icons.fail, " could not be saved"), theme.error}
 			case .Cancelled:
 				segs[2] = {"  (cancelled)", theme.dim}
 			}
@@ -530,7 +533,7 @@ add_message :: proc(
 			.Thread,
 			m.id,
 			text_x,
-			{{pad, {}}, {fmt.aprintf("↩ %d %s", m.reply_count, word), theme.mention}},
+			{{pad, {}}, {fmt.aprintf(cat(icons.thread, " %d %s"), m.reply_count, word), theme.mention}},
 		)
 	}
 }
