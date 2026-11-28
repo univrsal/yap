@@ -1,7 +1,6 @@
 package server
 
 import "base:runtime"
-import "core:bytes"
 import "core:fmt"
 import "core:hash"
 import "core:image"
@@ -523,7 +522,7 @@ read_emoji :: proc(path: string) -> (cell: Cell, anim: Built_Anim, ok: bool) {
 		log.warnf("%s: only 8-bit pictures can be used as emoji, skipping it", path)
 		return
 	}
-	return scale_cell(bytes.buffer_to_bytes(&img.pixels), img.width, img.height), {}, true
+	return scale_cell(img.pixels[:], img.width, img.height), {}, true
 }
 
 // read_webp is read_emoji for a WebP, which may be still or animated.
@@ -833,16 +832,16 @@ encode_sheet :: proc(cells: []Cell) -> (data: []u8, ok: bool) {
 		channels = 4,
 		depth    = 8,
 	}
-	bytes.buffer_init(&img.pixels, pixels)
-	defer bytes.buffer_destroy(&img.pixels)
-	out: bytes.Buffer
+	append(&img.pixels, ..pixels)
+	defer delete(img.pixels)
+	out: [dynamic]u8
 	if err := qoi.save_to_buffer(&out, &img); err != nil {
 		log.errorf("could not encode the emoji sheet: %v", err)
-		bytes.buffer_destroy(&out)
+		delete(out)
 		return
 	}
-	data = make([]u8, bytes.buffer_length(&out))
-	copy(data, bytes.buffer_to_bytes(&out))
-	bytes.buffer_destroy(&out)
+	data = make([]u8, len(out))
+	copy(data, out[:])
+	delete(out)
 	return data, true
 }

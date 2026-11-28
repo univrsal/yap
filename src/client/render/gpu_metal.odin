@@ -212,7 +212,7 @@ make_pipeline :: proc(g: ^Gpu) -> bool {
 		desc->setMipFilter(.NotMipmapped if kind == .Alpha else .Linear)
 		desc->setSAddressMode(.ClampToEdge)
 		desc->setTAddressMode(.ClampToEdge)
-		g.sampler[kind] = g.device->newSamplerState(desc)
+		g.sampler[kind] = g.device->newSamplerStateWithDescriptor(desc)
 	}
 
 	indices := quad_indices()
@@ -361,7 +361,7 @@ gpu_clip :: proc(g: ^Gpu, x, y, w, h: i32) {
 	g.clipped_out = x1 <= x0 || y1 <= y0
 	if !g.clipped_out {
 		g.enc->setScissorRect(
-			{NS.Integer(x0), NS.Integer(y0), NS.Integer(x1 - x0), NS.Integer(y1 - y0)},
+			{NS.UInteger(x0), NS.UInteger(y0), NS.UInteger(x1 - x0), NS.UInteger(y1 - y0)},
 		)
 	}
 }
@@ -384,7 +384,7 @@ gpu_draw :: proc(g: ^Gpu, vertices: []Vertex, tex: Gpu_Texture, kind: Texture_Ki
 			return
 		}
 	}
-	copy(g.vbo->contents()[g.vbo_used:], ([^]byte)(raw_data(vertices))[:bytes])
+	copy(([^]byte)(g.vbo->contents())[g.vbo_used:][:bytes], ([^]byte)(raw_data(vertices))[:bytes])
 
 	g.enc->setRenderPipelineState(g.pipeline[kind])
 	g.enc->setVertexBuffer(g.vbo, NS.UInteger(g.vbo_used), 0)
@@ -535,7 +535,7 @@ settle :: proc(g: ^Gpu) {
 
 @(private = "file")
 region :: proc(x, y, w, h: i32) -> MTL.Region {
-	return {{NS.Integer(x), NS.Integer(y), 0}, {NS.Integer(w), NS.Integer(h), 1}}
+	return {{NS.UInteger(x), NS.UInteger(y), 0}, {NS.UInteger(w), NS.UInteger(h), 1}}
 }
 
 @(private = "file")

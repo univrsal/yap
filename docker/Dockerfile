@@ -3,7 +3,7 @@
 FROM ubuntu:24.04 AS builder
 
 # Keep in line with ODIN_RELEASE in .github/workflows/build.yml.
-ARG ODIN_RELEASE=dev-2026-10
+ARG ODIN_RELEASE=dev-2026-11a
 
 RUN apt-get -o Acquire::Retries=5 update \
     && apt-get -o Acquire::Retries=5 install -y --no-install-recommends ca-certificates clang cmake curl make \
@@ -28,7 +28,7 @@ COPY scripts/build/collections.sh scripts/build/fetch.sh scripts/build/sqlite.ve
 # which reads GIF emoji: a release doesn't always ship it built.
 RUN set -eux; \
     CC=clang sh scripts/build/build-webp.sh; \
-    [ -f /opt/odin/vendor/stb/lib/stb_image.a ] || CC=clang sh /opt/odin/vendor/stb/src/build_stb.sh unix
+    { [ -f /opt/odin/vendor/stb/lib/stb_image.a ] && [ -f /opt/odin/vendor/stb/lib/stb_image_resize2.a ]; } || CC=clang sh /opt/odin/vendor/stb/src/build_stb.sh unix
 
 RUN set -eux; \
     . scripts/build/sqlite.version; \

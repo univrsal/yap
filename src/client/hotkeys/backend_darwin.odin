@@ -1,6 +1,8 @@
 #+build darwin
 package hotkeys
 
+import CG "core:sys/darwin/CoreGraphics"
+
 // On macOS, CGEventSourceKeyState tells whether a key is down, given its
 // virtual keycode. Keycodes name a position on the keyboard (kVK_ANSI_A is
 // where A is on a US layout).
@@ -12,21 +14,6 @@ package hotkeys
 //
 // Apple keyboards have no Pause, Scroll Lock, Print Screen or F21-F24, so
 // those keys are never reported as down.
-
-foreign import cg "system:CoreGraphics.framework"
-
-@(private = "file")
-Event_Source_State :: enum i32 {
-	Combined_Session = 0,
-	HID_System       = 1,
-}
-
-@(private = "file", default_calling_convention = "c")
-foreign cg {
-	CGEventSourceKeyState :: proc(state: Event_Source_State, key: u16) -> b8 ---
-	CGPreflightListenEventAccess :: proc() -> b8 ---
-	CGRequestListenEventAccess :: proc() -> b8 ---
-}
 
 // The key doesn't exist on a Mac keyboard.
 @(private = "file")
@@ -139,10 +126,10 @@ Backend :: struct {
 }
 
 backend_open :: proc(b: ^Backend) -> (Status, string) {
-	b.allowed = bool(CGPreflightListenEventAccess())
+	b.allowed = bool(CG.PreflightListenEventAccess())
 	if !b.allowed {
 		// Shows the macOS permission prompt the first time.
-		CGRequestListenEventAccess()
+		CG.RequestListenEventAccess()
 	}
 	return describe(b)
 }
@@ -151,7 +138,7 @@ backend_close :: proc(b: ^Backend) {}
 
 @(private = "file")
 down :: proc(code: u16) -> bool {
-	return code != NONE && bool(CGEventSourceKeyState(.HID_System, code))
+	return code != NONE && bool(CG.EventSourceKeyState(.HIDSystemState, CG.KeyCode(code)))
 }
 
 backend_poll :: proc(b: ^Backend, s: ^State, wanted: Keys) {
@@ -172,7 +159,7 @@ backend_status :: proc(b: ^Backend) -> (st: Status, message: string, changed: bo
 	if b.allowed {
 		return .Ok, "", false
 	}
-	b.allowed = bool(CGPreflightListenEventAccess())
+	b.allowed = bool(CG.PreflightListenEventAccess())
 	st, message = describe(b)
 	return st, message, b.allowed
 }

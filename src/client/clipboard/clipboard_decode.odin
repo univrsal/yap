@@ -3,7 +3,6 @@ package clipboard
 import stbi "client:wstbi"
 import "common:imagekind"
 import log "common:wlog"
-import "core:bytes"
 import "core:encoding/endian"
 import "core:image/qoi"
 
@@ -93,7 +92,7 @@ decode_qoi :: proc(data: []u8, allocator := context.allocator) -> (img: Image, e
 		log.debugf("clipboard: can't decode the QOI: %v", qerr)
 		return {}, .Decode_Failed
 	}
-	pixels := bytes.buffer_to_bytes(&q.pixels)
+	pixels := q.pixels[:]
 	img = {
 		width  = q.width,
 		height = q.height,

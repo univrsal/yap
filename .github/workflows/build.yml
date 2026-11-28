@@ -29,9 +29,8 @@ on:
 
 env:
   # The Odin release to build with (https://github.com/odin-lang/Odin/releases).
-  # Keep in line with ODIN_RELEASE in docker/Dockerfile. The macOS job
-  # has its own (see the desktop matrix).
-  ODIN_RELEASE: dev-2026-10
+  # Keep in line with ODIN_RELEASE in docker/Dockerfile.
+  ODIN_RELEASE: dev-2026-11a
   # The Emscripten release for the web client. Keep in line with the
   # emsdk image in docker/Dockerfile.
   EMSDK_VERSION: 6.0.13
@@ -108,11 +107,6 @@ jobs:
           - name: macOS
             os: macos-latest
             platform: macos-arm64
-            # dev-2026-10's compiler stops on any Objective-C code
-            # ("missing procedure 'objc_lookUpClass'"); dev-2026-11a
-            # changes vendor:stb and core:image under us. Until those
-            # are dealt with, macOS stays on the release before.
-            odin: dev-2026-09
     steps:
       - uses: actions/checkout@v7
       - uses: laytan/setup-odin@v2
@@ -193,7 +187,7 @@ jobs:
         # at least dev-2026-07) with a Makefile.
         run: |
           stb="$(odin root)/vendor/stb/src"
-          [ -f "$(odin root)/vendor/stb/lib/stb_image.a" ] && exit 0
+          [ -f "$(odin root)/vendor/stb/lib/stb_image.a" ] && [ -f "$(odin root)/vendor/stb/lib/stb_image_resize2.a" ] && exit 0
           if [ -f "$stb/build_stb.sh" ]; then sh "$stb/build_stb.sh"; else make -C "$stb"; fi
 
       - name: Compiler cache (Linux, macOS)

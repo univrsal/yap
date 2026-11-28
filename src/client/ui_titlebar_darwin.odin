@@ -5,6 +5,7 @@ import "client:render"
 import glfw "client:wglfw"
 import "core:math"
 import NS "core:sys/darwin/Foundation"
+import AppKit "vendor:darwin/AppKit"
 import mu "vendor:microui"
 import vglfw "vendor:glfw"
 
@@ -40,7 +41,7 @@ titlebar_merge :: proc(window: glfw.WindowHandle, merged: bool) {
 	if w == nil {
 		return
 	}
-	mask := intrinsics.objc_send(NS.WindowStyleMask, w, "styleMask")
+	mask := intrinsics.objc_send(AppKit.WindowStyleMask, w, "styleMask")
 	if merged == (.FullSizeContentView in mask) {
 		return
 	}
@@ -62,7 +63,7 @@ titlebar_merge :: proc(window: glfw.WindowHandle, merged: bool) {
 titlebar_area :: proc(ui: ^UI) -> (left, right, height: f32) {
 	w := vglfw.GetCocoaWindow(ui.window)
 	if w == nil ||
-	   .FullSizeContentView not_in intrinsics.objc_send(NS.WindowStyleMask, w, "styleMask") {
+	   .FullSizeContentView not_in intrinsics.objc_send(AppKit.WindowStyleMask, w, "styleMask") {
 		return
 	}
 	height = f32(w->frame().size.height - w->contentLayoutRect().size.height)
@@ -70,7 +71,7 @@ titlebar_area :: proc(ui: ^UI) -> (left, right, height: f32) {
 		return 0, 0, 0
 	}
 	if zoom := intrinsics.objc_send(
-		^NS.View,
+		^AppKit.View,
 		w,
 		"standardWindowButton:",
 		NS.UInteger(ZOOM_BUTTON),
@@ -87,7 +88,7 @@ titlebar_area :: proc(ui: ^UI) -> (left, right, height: f32) {
 // runs until the button is released.
 titlebar_press :: proc(window: glfw.WindowHandle) {
 	w := vglfw.GetCocoaWindow(window)
-	event := NS.Application.sharedApplication()->currentEvent()
+	event := AppKit.Application.sharedApplication()->currentEvent()
 	if w == nil || event == nil {
 		return
 	}
@@ -104,12 +105,12 @@ titlebar_press :: proc(window: glfw.WindowHandle) {
 	)
 	switch {
 	case action == nil:
-		w->performZoom()
+		w->performZoom(nil)
 	case action->isEqualToString(NS.AT("Minimize")):
 		intrinsics.objc_send(nil, w, "miniaturize:", rawptr(nil))
 	case action->isEqualToString(NS.AT("None")):
 	case:
-		w->performZoom()
+		w->performZoom(nil)
 	}
 }
 
@@ -131,7 +132,7 @@ titlebar_buttons :: proc(ui: ^UI, w: i32) {
 		return
 	}
 	zoom := intrinsics.objc_send(
-		^NS.View,
+		^AppKit.View,
 		win,
 		"standardWindowButton:",
 		NS.UInteger(ZOOM_BUTTON),
