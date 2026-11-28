@@ -61,6 +61,9 @@ decode_worker :: proc(im: ^UI_Images) {
 				job = im.queue[0]
 				ordered_remove(&im.queue, 0)
 			}
+			// Nothing a job leaves in the temp arena outlives it, and no one
+			// else empties this thread's.
+			defer free_all(context.temp_allocator)
 			result: Decode_Result
 			switch job.kind {
 			case .Decode:

@@ -87,17 +87,25 @@ decode_qoi :: proc(data: []u8, allocator := context.allocator) -> (img: Image, e
 	if w == 0 || h == 0 || i64(w) * i64(h) > MAX_PIXELS {
 		return {}, .Too_Large
 	}
-	q, qerr := qoi.load_from_bytes(data, {.alpha_add_if_missing}, context.temp_allocator)
+	// Decode with the caller's allocator and keep the pixel buffer as it is: the
+	// temp allocator would hold a second copy (8.8 MB for an emoji sheet) until
+	// its next free_all, which a decode worker never does for long.
+	q, qerr := qoi.load_from_bytes(data, {.alpha_add_if_missing}, allocator)
 	if qerr != nil || q == nil || q.channels != 4 || q.depth != 8 {
 		log.debugf("clipboard: can't decode the QOI: %v", qerr)
+		if q != nil {
+			context.allocator = allocator
+			qoi.destroy(q)
+		}
 		return {}, .Decode_Failed
 	}
 	pixels := q.pixels[:]
 	img = {
 		width  = q.width,
 		height = q.height,
-		pixels = make([]u8, len(pixels), allocator),
+		pixels = pixels,
 	}
-	copy(img.pixels, pixels)
+	// The pixels now belong to the caller; release only the struct around them.
+	free(q, allocator)
 	return img, .None
 }
