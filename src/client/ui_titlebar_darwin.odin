@@ -105,12 +105,12 @@ titlebar_press :: proc(window: glfw.WindowHandle) {
 	)
 	switch {
 	case action == nil:
-		w->performZoom()
+		w->performZoom(nil)
 	case action->isEqualToString(NS.AT("Minimize")):
 		intrinsics.objc_send(nil, w, "miniaturize:", rawptr(nil))
 	case action->isEqualToString(NS.AT("None")):
 	case:
-		w->performZoom()
+		w->performZoom(nil)
 	}
 }
 
