@@ -122,17 +122,15 @@ shrink :: proc(result: ^Decode_Result, max_side: int) {
 	small := make([]u8, w * h * 4)
 	if stbi.resize_uint8_srgb(
 		   raw_data(src.pixels),
-		   i32(src.width),
-		   i32(src.height),
+		   i64(src.width),
+		   i64(src.height),
 		   0,
 		   raw_data(small),
-		   i32(w),
-		   i32(h),
+		   i64(w),
+		   i64(h),
 		   0,
-		   4,
-		   3, // straight alpha
-		   0,
-	   ) == 0 {
+		   .RGBA,
+	   ) == nil {
 		log.debugf("image %v could not be scaled down", result.id)
 		delete(small)
 		return

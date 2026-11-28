@@ -163,7 +163,7 @@ http_begin :: proc(rt: ^Runtime, s: ^Script, id: u64, req: Http_Request) -> stri
 		len(err),
 	)
 	if handle == nil {
-		return string(cstring(&err[0]))
+		return strings.clone(string(cstring(&err[0])), context.temp_allocator)
 	}
 	append(&rt.http.pending, Net_Request{script = s, id = id, handle = handle})
 	return ""

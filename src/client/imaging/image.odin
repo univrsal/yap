@@ -79,18 +79,15 @@ prepare :: proc(
 			scaled = make([]u8, w * h * 3)
 			if stbi.resize_uint8_srgb(
 				   raw_data(rgb),
-				   i32(src.width),
-				   i32(src.height),
+				   i64(src.width),
+				   i64(src.height),
 				   0,
 				   raw_data(scaled),
-				   i32(w),
-				   i32(h),
+				   i64(w),
+				   i64(h),
 				   0,
-				   3,
-				   stbi.ALPHA_CHANNEL_NONE,
-				   0,
-			   ) ==
-			   0 {
+				   .RGB,
+				   ) == nil {
 				log.error("could not scale the image")
 				return {}, false
 			}

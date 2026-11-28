@@ -474,18 +474,15 @@ encode_thumbnail :: proc(
 		scaled = make([]u8, tw * th * 4)
 		if stbi.resize_uint8_srgb(
 			   raw_data(pixels),
-			   i32(w),
-			   i32(h),
+			   i64(w),
+			   i64(h),
 			   0,
 			   raw_data(scaled),
-			   i32(tw),
-			   i32(th),
+			   i64(tw),
+			   i64(th),
 			   0,
-			   4,
-			   3,
-			   0,
-		   ) ==
-		   0 {
+			   .RGBA,
+			   ) == nil {
 			delete(scaled)
 			return
 		}

@@ -1,6 +1,5 @@
 package server
 
-import "core:bytes"
 import "core:encoding/endian"
 import "core:fmt"
 import "core:hash"
@@ -102,7 +101,7 @@ test_emoji_sheet :: proc(t: ^testing.T) {
 	if img != nil {
 		testing.expect_value(t, img.width, EMOJI_COLUMNS * EMOJI_STRIDE)
 		testing.expect_value(t, img.height, EMOJI_STRIDE)
-		px := bytes.buffer_to_bytes(&img.pixels)
+		px := img.pixels[:]
 		// The second cell contains party, which is 64 by 48, so it is square. It
 		// is red with transparent areas above and below.
 		at :: proc(px: []u8, x, y: int) -> [4]u8 {
@@ -175,7 +174,7 @@ test_emoji_wide :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, img.width, EMOJI_COLUMNS * EMOJI_STRIDE)
 	testing.expect_value(t, img.height, 2 * EMOJI_STRIDE)
-	px := bytes.buffer_to_bytes(&img.pixels)
+	px := img.pixels[:]
 	at :: proc(px: []u8, x, y: int) -> [4]u8 {
 		i := (y * EMOJI_COLUMNS * EMOJI_STRIDE + x) * 4
 		return {px[i], px[i + 1], px[i + 2], px[i + 3]}
@@ -349,7 +348,7 @@ test_emoji_animated :: proc(t: ^testing.T) {
 	img, err := qoi.load_from_bytes(sheet.qoi, {}, context.temp_allocator)
 	testing.expect(t, err == nil && img != nil)
 	if img != nil {
-		px := bytes.buffer_to_bytes(&img.pixels)
+		px := img.pixels[:]
 		// calm is in the cells 0 and 1, many in 2, and spin in 3 and 4.
 		i := (32 * EMOJI_COLUMNS * EMOJI_STRIDE + 3 * EMOJI_STRIDE + 64) * 4
 		testing.expect_value(
