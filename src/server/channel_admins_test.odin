@@ -234,3 +234,129 @@ test_channel_admins :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, found, 2)
 }
+
+@(test)
+test_private_rejoin_and_toggle :: proc(t: ^testing.T) {
+	ts: Test_Server
+	ts_open(t, &ts)
+	defer ts_close(&ts)
+	s := &ts.s
+	owner_acc := ts_account(t, &ts, "owner", "a password", {.Owner})
+	alice_acc := ts_account(t, &ts, "alice", "a password")
+	ts_account(t, &ts, "bob", "a password")
+	keeper_acc := ts_account(t, &ts, "keeper", "a password")
+	keeper_acc.perms += {.Manage_Channels}
+	owner := logged_in(t, &ts, "owner")
+	alice := logged_in(t, &ts, "alice")
+	bob := logged_in(t, &ts, "bob")
+	keeper := logged_in(t, &ts, "keeper")
+
+	create_buf: [proto.CONV_CREATE_MAX_SIZE]u8
+	status, created := ts_ask(
+		t,
+		&ts,
+		alice,
+		.Conv_Create,
+		proto.encode_conv_create(create_buf[:], "vault", "", true, {}),
+	)
+	// Alice may not have Create_Channels by default; the owner makes it.
+	if status != .Ok {
+		status, created = ts_ask(
+			t,
+			&ts,
+			owner,
+			.Conv_Create,
+			proto.encode_conv_create(create_buf[:], "vault", "", true, {}),
+		)
+	}
+	testing.expect_value(t, status, proto.Status.Ok)
+	vault, _ := proto.decode_conv_id(created)
+	testing.expect_value(t, member_set(t, &ts, owner, vault, alice_acc.id, true), proto.Status.Ok)
+	testing.expect_value(t, admin_set(t, &ts, owner, vault, alice_acc.id, true), proto.Status.Ok)
+	conv := conv_by_id(&s.convs, vault)
+	testing.expect(t, .Private in conv.flags)
+
+	sub_buf: [proto.CONV_SUBSCRIBE_SIZE]u8
+	subscribe_to :: proc(
+		t: ^testing.T,
+		ts: ^Test_Server,
+		u: ^Conn,
+		buf: ^[proto.CONV_SUBSCRIBE_SIZE]u8,
+		conv: proto.Conv_Id,
+		on: bool,
+	) -> proto.Status {
+		status, _ := ts_ask(t, ts, u, .Conv_Subscribe, proto.encode_conv_subscribe(buf, conv, on))
+		return status
+	}
+
+	// Someone who isn't in a private channel can't join it...
+	testing.expect_value(
+		t,
+		subscribe_to(t, &ts, bob, &sub_buf, vault, true),
+		proto.Status.Not_Found,
+	)
+	// ... but the owner, or whoever manages channels, may, after leaving it too.
+	testing.expect_value(t, subscribe_to(t, &ts, owner, &sub_buf, vault, false), proto.Status.Ok)
+	testing.expect(t, !conv_is_member(conv, owner_acc.id))
+	testing.expect_value(t, subscribe_to(t, &ts, owner, &sub_buf, vault, true), proto.Status.Ok)
+	testing.expect(t, conv_is_member(conv, owner_acc.id))
+	testing.expect_value(t, subscribe_to(t, &ts, keeper, &sub_buf, vault, true), proto.Status.Ok)
+	testing.expect(t, conv_is_member(conv, keeper_acc.id))
+
+	// Its admin makes it public, and then anyone may join, and private again.
+	testing.expect_value(
+		t,
+		update(t, &ts, alice, {conv = vault, mask = proto.CONV_UPDATE_PRIVATE, private = false}),
+		proto.Status.Ok,
+	)
+	testing.expect(t, .Private not_in conv.flags)
+	testing.expect_value(t, subscribe_to(t, &ts, bob, &sub_buf, vault, true), proto.Status.Ok)
+	testing.expect_value(
+		t,
+		update(t, &ts, alice, {conv = vault, mask = proto.CONV_UPDATE_PRIVATE, private = true}),
+		proto.Status.Ok,
+	)
+	testing.expect(t, .Private in conv.flags)
+	// A member who isn't an admin or a manager may not change it.
+	testing.expect_value(
+		t,
+		update(t, &ts, bob, {conv = vault, mask = proto.CONV_UPDATE_PRIVATE, private = false}),
+		proto.Status.Denied,
+	)
+	// The admin may not change anything else along with it.
+	testing.expect_value(
+		t,
+		update(
+			t,
+			&ts,
+			alice,
+			{
+				conv = vault,
+				mask = proto.CONV_UPDATE_PRIVATE | proto.CONV_UPDATE_POSITION,
+				private = false,
+			},
+		),
+		proto.Status.Denied,
+	)
+	// A default channel can't be private.
+	testing.expect_value(
+		t,
+		update(
+			t,
+			&ts,
+			owner,
+			{
+				conv = vault,
+				mask = proto.CONV_UPDATE_PRIVATE | proto.CONV_UPDATE_FLAGS,
+				flags = {.Default},
+				private = false,
+			},
+		),
+		proto.Status.Ok,
+	)
+	testing.expect_value(
+		t,
+		update(t, &ts, owner, {conv = vault, mask = proto.CONV_UPDATE_PRIVATE, private = true}),
+		proto.Status.Invalid,
+	)
+}

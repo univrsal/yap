@@ -27,6 +27,7 @@ UI_Channel_Edit :: struct {
 	placed: bool,
 	name:   Text_Field(proto.MAX_CHANNEL_NAME_SIZE),
 	topic:  Text_Field(proto.MAX_TOPIC_SIZE),
+	private: bool, // the checkbox
 }
 
 @(private = "file")
@@ -41,6 +42,7 @@ open_channel_edit :: proc(ui: ^UI, ch: conn.View_Channel) {
 	e.conv, e.placed = ch.id, false
 	field_set(&e.name, ch.name)
 	field_set(&e.topic, ch.topic)
+	e.private = .Private in ch.flags
 }
 
 // may_admin_channel is whether we may manage a channel as its admin: we are
@@ -72,7 +74,7 @@ channel_edit_window :: proc(ui: ^UI, window_w, window_h: i32) {
 		e.placed = true
 		w := clamp(window_w / 3, 300, 440)
 		if cnt := mu.get_container(ctx, EDIT_WINDOW); cnt != nil {
-			cnt.rect = {(window_w - w) / 2, 120, w, 135}
+			cnt.rect = {(window_w - w) / 2, 120, w, 160}
 			cnt.open = true
 			mu.bring_to_front(ctx, cnt)
 			ctx.hover_root, ctx.next_hover_root = cnt, cnt
@@ -90,7 +92,16 @@ channel_edit_window :: proc(ui: ^UI, window_w, window_h: i32) {
 	field_row(ui, EDIT_LABEL, "Topic", {-1})
 	submit |= .SUBMIT in text_box(ui, e.topic.buf[:], &e.topic.len)
 	name := strings.trim_space(field_text(&e.name))
-	changed := name != ch.name || field_text(&e.topic) != ch.topic
+	// The home channel can't be private, and a default channel can't be (turn
+	// that off in the settings first).
+	private := .Private in ch.flags
+	if .Home not_in ch.flags && (private || .Default not_in ch.flags) {
+		field_row(ui, EDIT_LABEL, "", {-1})
+		checkbox(ctx, "Private", &e.private)
+	} else {
+		e.private = private
+	}
+	changed := name != ch.name || field_text(&e.topic) != ch.topic || e.private != private
 	field_row(ui, EDIT_LABEL, "", {100})
 	submit |=
 		.SUBMIT in stable_button(ctx, "save", "Save" if changed else "Saved", {.ALIGN_CENTER})
@@ -99,9 +110,12 @@ channel_edit_window :: proc(ui: ^UI, window_w, window_h: i32) {
 			ui,
 			conn.Conv_Update_Command {
 				conv = ch.id,
-				mask = proto.CONV_UPDATE_NAME | proto.CONV_UPDATE_TOPIC,
+				mask = proto.CONV_UPDATE_NAME |
+				proto.CONV_UPDATE_TOPIC |
+				(proto.CONV_UPDATE_PRIVATE if e.private != private else 0),
 				name = strings.clone(name),
 				topic = strings.clone(field_text(&e.topic)),
+				private = e.private,
 			},
 		)
 	}

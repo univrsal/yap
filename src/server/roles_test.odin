@@ -751,16 +751,8 @@ test_manage_all_channels :: proc(t: ^testing.T) {
 	testing.expect_value(t, status, proto.Status.Ok)
 	testing.expect(t, !conv_is_member(conv_by_id(&s.convs, staff_id), bob_acc.id))
 
-	// But she can't join it, add anyone to it or talk in it.
+	// But she can't add anyone to it or talk in it without joining it.
 	sub_buf: [proto.CONV_SUBSCRIBE_SIZE]u8
-	status, _ = ts_ask(
-		t,
-		&ts,
-		alice,
-		.Conv_Subscribe,
-		proto.encode_conv_subscribe(&sub_buf, staff_id, true),
-	)
-	testing.expect_value(t, status, proto.Status.Not_Found)
 	status, _ = ts_ask(
 		t,
 		&ts,
@@ -780,6 +772,17 @@ test_manage_all_channels :: proc(t: ^testing.T) {
 	testing.expect_value(t, status, proto.Status.Not_Found)
 	status, _ = ts_ask(t, &ts, alice, .Msg_History, history_body(staff_id))
 	testing.expect(t, status != .Ok, "a private channel's history was read")
+
+	// She may join it, though, as someone who manages channels.
+	status, _ = ts_ask(
+		t,
+		&ts,
+		alice,
+		.Conv_Subscribe,
+		proto.encode_conv_subscribe(&sub_buf, staff_id, true),
+	)
+	testing.expect_value(t, status, proto.Status.Ok)
+	testing.expect(t, conv_is_member(conv_by_id(&s.convs, staff_id), alice_acc.id))
 
 	// Bob, without the permission, can do none of it.
 	status, _ = ts_ask(

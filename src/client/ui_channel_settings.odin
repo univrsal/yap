@@ -38,6 +38,8 @@ UI_Channel_Admin :: struct {
 	topic:         Text_Field(proto.MAX_TOPIC_SIZE),
 	// Its Default and Text_Only being edited.
 	is_default:    bool,
+	is_private:    bool, // the checkbox, and as it was loaded
+	loaded_private: bool,
 	text_only:     bool,
 	confirm:       bool, // Delete was pressed once
 	// Its rights map being edited: a row per role, in the order of View.roles
@@ -290,7 +292,8 @@ channel_editor :: proc(ui: ^UI, ch: conn.Browse_Entry) {
 	if a.loaded != ch.id ||
 	   a.loaded_name != ch.name ||
 	   a.loaded_topic != ch.topic ||
-	   a.loaded_flags != settable {
+	   a.loaded_flags != settable ||
+	   a.loaded_private != private {
 		if a.loaded != ch.id {
 			a.confirm = false
 			a.members.page, a.adding.find.len = 0, 0
@@ -307,6 +310,7 @@ channel_editor :: proc(ui: ^UI, ch: conn.Browse_Entry) {
 		field_set(&a.name, ch.name)
 		field_set(&a.topic, ch.topic)
 		a.loaded_flags = settable
+		a.loaded_private, a.is_private = private, private
 		a.is_default = .Default in settable
 		a.text_only = .Text_Only in settable
 	}
@@ -319,7 +323,7 @@ channel_editor :: proc(ui: ^UI, ch: conn.Browse_Entry) {
 	case private && ch.member:
 		what = "Private: only those added to it can see it. You're in it."
 	case private:
-		what = "Private: only those added to it can see it. You aren't, so you can't read it."
+		what = "Private: only those added to it can see it. You aren't in it, so you can't read it."
 	case ch.member:
 		what = "Anyone can join it. You're in it."
 	case:
@@ -338,10 +342,16 @@ channel_editor :: proc(ui: ^UI, ch: conn.Browse_Entry) {
 	field_row(ui, LABEL, "Topic", {-1})
 	submit |= .SUBMIT in text_box(ui, a.topic.buf[:], &a.topic.len)
 	// Only a channel that anyone could join can be default, and the home
-	// channel is more than that.
-	if !home && !private {
+	// channel is more than that (and can't be private).
+	if !home {
+		field_row(ui, LABEL, "", {-1})
+		checkbox(ctx, "Private: only those added to it can see it", &a.is_private)
+	}
+	if !home && !a.is_private {
 		field_row(ui, LABEL, "", {-1})
 		checkbox(ctx, "Default: new members join it", &a.is_default)
+	} else {
+		a.is_default = false
 	}
 	field_row(ui, LABEL, "", {-1})
 	checkbox(ctx, "Text only: no voice room", &a.text_only)
@@ -353,12 +363,16 @@ channel_editor :: proc(ui: ^UI, ch: conn.Browse_Entry) {
 		flags += {.Text_Only}
 	}
 	changed :=
-		field_text(&a.name) != ch.name || field_text(&a.topic) != ch.topic || flags != settable
+		field_text(&a.name) != ch.name ||
+		field_text(&a.topic) != ch.topic ||
+		flags != settable ||
+		a.is_private != private
 	field_row(ui, LABEL, "", {100, -1})
 	submit |=
 		.SUBMIT in
 		stable_button(ctx, "save channel", "Save" if changed else "Saved", {.ALIGN_CENTER})
-	if !ch.member && !private {
+	if !ch.member {
+		// Those who manage channels may join private ones too.
 		if .SUBMIT in stable_button(ctx, "join channel", "Join it", {.ALIGN_CENTER}) {
 			command(ui, conn.Subscribe_Command{conv = ch.id, on = true})
 		}
@@ -370,10 +384,14 @@ channel_editor :: proc(ui: ^UI, ch: conn.Browse_Entry) {
 			ui,
 			conn.Conv_Update_Command {
 				conv = ch.id,
-				mask = proto.CONV_UPDATE_NAME | proto.CONV_UPDATE_TOPIC | proto.CONV_UPDATE_FLAGS,
+				mask = proto.CONV_UPDATE_NAME |
+				proto.CONV_UPDATE_TOPIC |
+				proto.CONV_UPDATE_FLAGS |
+				(proto.CONV_UPDATE_PRIVATE if a.is_private != private else 0),
 				name = strings.clone(field_text(&a.name)),
 				topic = strings.clone(field_text(&a.topic)),
 				flags = flags,
+				private = a.is_private,
 			},
 		)
 	}

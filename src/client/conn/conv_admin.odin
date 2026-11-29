@@ -18,6 +18,7 @@ Conv_Update_Command :: struct {
 	topic:    string, // owned by the command
 	position: int,
 	flags:    proto.Conv_Flags, // with proto.CONV_UPDATE_FLAGS: Default, Text_Only
+	private:  bool, // with proto.CONV_UPDATE_PRIVATE: whether it is private
 }
 
 // Fetches a channel's rights map (View.rights_map), for those who manage
@@ -81,6 +82,7 @@ conv_update :: proc(c: ^Server_Conn, cmd: Conv_Update_Command) {
 			topic = cmd.topic,
 			position = cmd.position,
 			flags = cmd.flags,
+			private = cmd.private,
 		},
 	)
 	if body == nil {

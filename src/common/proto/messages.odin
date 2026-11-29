@@ -271,8 +271,8 @@ Conv_System :: enum u8 {
 	Removed       = 19, // the sender took `arg` out of the channel
 	Renamed       = 20, // text: the old name and the new one
 	Topic_Changed = 21, // text: the old topic and the new one
-	Made_Private  = 22, // imported only: yap channels don't change that
-	Made_Public   = 23, // imported only
+	Made_Private  = 22, // the sender made the channel private
+	Made_Public   = 23, // ... or public
 	Archived      = 24,
 	Unarchived    = 25, // imported only: yap doesn't unarchive
 	Joined_Server = 26, // in the home channel: the sender's account was made
