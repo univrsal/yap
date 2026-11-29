@@ -46,6 +46,9 @@ DEFAULT_CACHE_MESSAGES :: 500
 CACHE_KEEP :: 8
 // The number of messages requested per page.
 HISTORY_PAGE :: proto.MAX_HISTORY_LIMIT
+// How many pages of messages a window is shortened to when the UI is back at
+// its end (see history_hold).
+RETURN_PAGES :: 3
 // How many threads may be open at once. Opening another one closes the one that
 // was opened longest ago.
 MAX_THREADS :: 4
@@ -377,8 +380,8 @@ cache_append :: proc(cache: ^Conv_Cache, page: []Msg, more: u8, live := false) {
 // cache_trim_front drops the oldest messages beyond the limit. A live message
 // doesn't push any out while the window is held, until it is twice as long.
 @(private = "file")
-cache_trim_front :: proc(cache: ^Conv_Cache, live := false) {
-	limit := cache_limit(cache)
+cache_trim_front :: proc(cache: ^Conv_Cache, live := false, to := 0) {
+	limit := to if to > 0 else cache_limit(cache)
 	if live && cache.held {
 		limit *= 2
 	}
@@ -439,15 +442,22 @@ history_limit :: proc(c: ^Server_Conn, limit: int) {
 }
 
 // history_hold records that the UI is looking away from the end of a window,
-// or no longer is, in which case the window is shortened to its limit.
+// or no longer is, in which case the window is shortened. It is back at the
+// end then, so the old messages that were loaded on the way (after jumping to
+// an old message, say) are dropped, down to RETURN_PAGES pages (or the limit,
+// if that is lower). They are fetched again if they are scrolled to.
 history_hold :: proc(c: ^Server_Conn, key: Timeline_Key, held: bool) {
 	cache := c.msgs.caches[key] or_else nil
 	if cache == nil {
 		return
 	}
 	cache.held = held
-	if !held && len(cache.messages) > cache_limit(cache) {
-		cache_trim_front(cache)
+	if held || !cache.have_newest {
+		return
+	}
+	keep := min(cache_limit(cache), RETURN_PAGES * HISTORY_PAGE)
+	if len(cache.messages) > keep {
+		cache_trim_front(cache, to = keep)
 		publish_timeline(c, key)
 	}
 }
