@@ -147,6 +147,7 @@ Command :: union {
 	History_Command,
 	History_Limit_Command,
 	History_Hold_Command,
+	To_End_Command,
 	Edit_Command,
 	Delete_Command,
 	Pin_Command,
@@ -391,6 +392,8 @@ process_commands :: proc(c: ^Server_Conn) {
 			history_limit(c, v.limit)
 		case History_Hold_Command:
 			history_hold(c, v.key, v.held)
+		case To_End_Command:
+			to_the_end(c, v.key)
 		case Edit_Command:
 			msg_edit(c, v.id, typed_text(c, v.text) if v.typed else v.text)
 		case Delete_Command:

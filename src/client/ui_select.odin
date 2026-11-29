@@ -49,6 +49,9 @@ Selection :: struct {
 	// select_end).
 	drawing:   Select_Panel,
 	pressed:   bool, // the button went down over the panel
+	// A part of the next panel that a press doesn't start a selection in (a
+	// button laid over it); set before select_begin.
+	shield:    mu.Rect,
 	hit:       Text_Pos, // the place under the pointer, so far
 	found:     bool, // `hit` is set
 	over_text: bool, // the pointer is on some text or a text box, so it shows an I-beam cursor
@@ -75,6 +78,10 @@ select_begin :: proc(ui: ^UI, panel: Select_Panel) {
 	strings.builder_reset(&s.text)
 	body := mu.get_current_container(ctx).body
 	s.pressed = .LEFT in ctx.mouse_pressed_bits && mu.mouse_over(ctx, body)
+	if s.shield != {} && mu.rect_overlaps_vec2(s.shield, ctx.mouse_pos) {
+		s.pressed = false
+	}
+	s.shield = {}
 }
 
 // select_end finishes the panel's text, just before mu.end_panel. A press

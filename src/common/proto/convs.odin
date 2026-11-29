@@ -22,10 +22,11 @@ import "core:slice"
 // 	Conv_Create     [name str8][topic str8][private u8][flags u8]  ->  [conv u32]
 // 	                `flags` is optional and may have Default and Text_Only
 // 	Conv_Update     [conv u32][mask u8][name str8][topic str8][position u32]
-// 	                [flags u8]
+// 	                [flags u8][private u8]
 // 	                changes the fields that the mask names (CONV_UPDATE_*).
 // 	                `flags` is only there with CONV_UPDATE_FLAGS, and sets
-// 	                Default and Text_Only.
+// 	                Default and Text_Only. `private` is only there with
+// 	                CONV_UPDATE_PRIVATE, after `flags` if that is there too.
 // 	Conv_Rights_Get [conv u32]  ->  rights map
 // 	Conv_Rights_Set [conv u32] rights map   replaces a channel's rights map
 // 	                (both for Manage_Channels only)
@@ -48,7 +49,9 @@ import "core:slice"
 // 	                channel instead, including the ones we are in and the
 // 	                private ones we aren't (for managing them). A server
 // 	                that doesn't know the flags ignores them.
-// 	Conv_Subscribe  [conv u32][on u8]
+// 	Conv_Subscribe  [conv u32][on u8]   Those with Manage_Channels (the owner
+// 	                too) may also subscribe to a private channel they have
+// 	                left or never were in.
 // 	Conv_Members    [conv u32]  ->  [count u16][account u32]...
 // 	                [admins u16][account u32]...: the members, and which
 // 	                of them are the channel's admins
@@ -87,8 +90,9 @@ import "core:slice"
 // A channel's admins are members who manage that one channel (any number of
 // them; whoever creates a channel is its first). An admin may add members and
 // remove them from a private channel, make other members admins and stop
-// being one, and change the channel's name and topic (Conv_Update with only
-// CONV_UPDATE_NAME and CONV_UPDATE_TOPIC). Everything else about a channel,
+// being one, change the channel's name and topic and make it private or public
+// (Conv_Update with only CONV_UPDATE_NAME, CONV_UPDATE_TOPIC and
+// CONV_UPDATE_PRIVATE). Everything else about a channel,
 // its position, flags and rights map and archiving it, needs Manage_Channels,
 // which also allows all that an admin may do, including making an admin no
 // longer one. Leaving a channel ends being its admin. DMs and groups have
@@ -817,7 +821,13 @@ CONV_UPDATE_NAME :: 1 << 0
 CONV_UPDATE_TOPIC :: 1 << 1
 CONV_UPDATE_POSITION :: 1 << 2
 CONV_UPDATE_FLAGS :: 1 << 3
-CONV_UPDATE_ALL :: CONV_UPDATE_NAME | CONV_UPDATE_TOPIC | CONV_UPDATE_POSITION | CONV_UPDATE_FLAGS
+CONV_UPDATE_PRIVATE :: 1 << 4
+CONV_UPDATE_ALL ::
+	CONV_UPDATE_NAME |
+	CONV_UPDATE_TOPIC |
+	CONV_UPDATE_POSITION |
+	CONV_UPDATE_FLAGS |
+	CONV_UPDATE_PRIVATE
 
 Conv_Update :: struct {
 	conv:     Conv_Id,
@@ -826,9 +836,10 @@ Conv_Update :: struct {
 	topic:    string,
 	position: int,
 	flags:    Conv_Flags, // with CONV_UPDATE_FLAGS: which of CONV_SETTABLE_FLAGS it has
+	private:  bool, // with CONV_UPDATE_PRIVATE: whether the channel is private
 }
 
-CONV_UPDATE_MAX_SIZE :: 4 + 1 + (2 + MAX_CHANNEL_NAME_SIZE) + (2 + MAX_TOPIC_SIZE) + 4 + 1
+CONV_UPDATE_MAX_SIZE :: 4 + 1 + (2 + MAX_CHANNEL_NAME_SIZE) + (2 + MAX_TOPIC_SIZE) + 4 + 1 + 1
 
 encode_conv_update :: proc(out: []u8, u: Conv_Update) -> []u8 {
 	w := Writer {
@@ -841,6 +852,9 @@ encode_conv_update :: proc(out: []u8, u: Conv_Update) -> []u8 {
 	put_u32(&w, u32(u.position))
 	if u.mask & CONV_UPDATE_FLAGS != 0 {
 		put_u8(&w, transmute(u8)(u.flags & CONV_SETTABLE_FLAGS))
+	}
+	if u.mask & CONV_UPDATE_PRIVATE != 0 {
+		put_u8(&w, u8(u.private))
 	}
 	return written(&w)
 }
@@ -856,6 +870,9 @@ decode_conv_update :: proc(body: []u8) -> (u: Conv_Update, ok: bool) {
 	u.position = int(get_u32(&r))
 	if u.mask & CONV_UPDATE_FLAGS != 0 {
 		u.flags = transmute(Conv_Flags)get_u8(&r) & CONV_SETTABLE_FLAGS
+	}
+	if u.mask & CONV_UPDATE_PRIVATE != 0 {
+		u.private = get_u8(&r) != 0
 	}
 	return u, !r.overflow && u.mask & ~u8(CONV_UPDATE_ALL) == 0
 }

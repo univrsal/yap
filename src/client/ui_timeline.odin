@@ -202,6 +202,14 @@ UI_Timeline :: struct {
 	// Whether it was drawn in this frame, and the conversation that was last
 	// reported as read, and to which session (see timeline_reading).
 	shown:        bool,
+	// Where the button back to the end was drawn in the last frame, if it was:
+	// a press on it doesn't start a text selection.
+	back_rect:    mu.Rect,
+	// Whether the conversation was not being read in the last frame (the
+	// window was hidden or unfocused), so that messages that came in
+	// meanwhile are unread and get the "new messages" line when it is looked
+	// at again.
+	idle:         bool,
 	reading:      proto.Conv_Id,
 	reading_to:   rawptr,
 	// The conversation drawn in the last frame, focused or not, and in which
@@ -334,6 +342,14 @@ timeline :: proc(ui: ^UI, st: ^UI_Timeline, key: conn.Timeline_Key, readonly := 
 		timeline_reset(st, key, unread_line, unread_from)
 		st.seek_mention = mentions > 0
 	}
+	if st.key == key && st.idle && key.root == 0 {
+		// Looked at again after not being read: what came in meanwhile is
+		// new, and is still unread in this frame (timeline_reading marks it
+		// read after the drawing).
+		if unread, read, _ := conn.viewed_unread(v); unread > 0 {
+			st.unread_line, st.unread_from = true, read
+		}
+	}
 	st.shown = true
 	tl: ^conn.View_Timeline
 	msgs: []conn.View_Message
@@ -464,6 +480,7 @@ timeline :: proc(ui: ^UI, st: ^UI_Timeline, key: conn.Timeline_Key, readonly := 
 	// msgs[first:last] are laid out.
 
 	mu.begin_panel(ctx, panel, {.NO_FRAME})
+	ui.select.shield = st.back_rect
 	select_begin(ui, timeline_select_panel(st.slot))
 	// Everything in one column of `width`.
 	mu.layout_row(ctx, {width}, 1)
@@ -545,6 +562,7 @@ timeline :: proc(ui: ^UI, st: ^UI_Timeline, key: conn.Timeline_Key, readonly := 
 	mu.layout_end_column(ctx)
 	select_end(ui)
 	mu.end_panel(ctx)
+	back_to_end_button(ui, st, tl, rect, max_scroll)
 
 	// How far the panel moved itself in this frame: its scrollbar, or a
 	// selection dragged past its edge (the wheel's is `moved`, next frame).
@@ -599,6 +617,62 @@ timeline :: proc(ui: ^UI, st: ^UI_Timeline, key: conn.Timeline_Key, readonly := 
 				&ui.session.client.commands,
 				conn.History_Command{conv = conv, root = key.root, newer = true},
 			)
+		}
+	}
+}
+
+// How far from the end the timeline has to be scrolled for the button that
+// goes back to it to show, in screens, and its size and distance from the
+// corner, in logical pixels.
+@(private = "file")
+BACK_TO_END_SCREENS :: 0.5
+@(private = "file")
+BACK_TO_END_INSET :: 12
+
+// back_to_end_button draws a button over the bottom left corner of the
+// timeline in `rect` that goes back to its end, when it is scrolled far from
+// it (after jumping to a search result, say) or when the window doesn't reach
+// the end. It is the same as pressing End.
+@(private = "file")
+back_to_end_button :: proc(
+	ui: ^UI,
+	st: ^UI_Timeline,
+	tl: ^conn.View_Timeline,
+	rect: mu.Rect,
+	max_scroll: i32,
+) {
+	ctx := &ui.ctx
+	st.back_rect = {}
+	if st.follow || st.to_end {
+		return
+	}
+	far := f32(max_scroll - st.scroll) > BACK_TO_END_SCREENS * f32(rect.h)
+	if !far && (tl == nil || tl.have_newest) {
+		return
+	}
+	size := ctx.text_height(ctx.style.font) + 2 * ctx.style.padding
+	// At the left: the bar with the reactions is at the right.
+	r := mu.Rect {
+		rect.x + BACK_TO_END_INSET,
+		rect.y + rect.h - size - BACK_TO_END_INSET,
+		size,
+		size,
+	}
+	st.back_rect = r
+	id := mu.get_id(ctx, "back to end")
+	mu.update_control(ctx, id, r)
+	over := ctx.hover_id == id
+	back := theme.accent_hover if over else theme.accent
+	render.draw_shadow(ctx, r, theme.shadow)
+	render.draw_rounded(ctx, r, back, render.WINDOW_RADIUS)
+	mu.draw_icon(ctx, render.icon_id(.Download), r, theme.accent_text)
+	if over {
+		ui.hint, ui.hint_of = "Jump to the newest messages", r
+	}
+	if ctx.mouse_pressed_bits == {.LEFT} && ctx.focus_id == id {
+		st.to_end = true
+		if ui.session != nil {
+			conn.push_command(&ui.session.client.commands, conn.To_End_Command{key = st.key})
 		}
 	}
 }
@@ -1506,6 +1580,14 @@ message_mouse :: proc(
 	readonly := false,
 ) {
 	ctx := &ui.ctx
+	if m.kind == .Text && .Deleted not_in m.flags && m.sender != ui.view.me {
+		me := ui.view.accounts[ui.view.me]
+		if proto.mentions_account(m.text, ui.view.me, me.roles, here = me.activity == .Online) {
+			tint := theme.mention_me_bg
+			tint.a = 90
+			mu.draw_rect(ctx, block, tint)
+		}
+	}
 	lit := st.lit == m.id
 	if st.lit_mentions && st.lit_at != {} && m.id > st.unread_from && m.kind == .Text {
 		lit ||= proto.mentions_account(m.text, ui.view.me, ui.view.accounts[ui.view.me].roles)
@@ -1599,6 +1681,7 @@ timeline_reading :: proc(ui: ^UI, focused: bool) {
 	if st.shown && st.follow && focused {
 		reading = st.key.conv
 	}
+	st.idle = reading == 0
 	st.open = st.key.conv if st.shown else 0
 	st.open_to = rawptr(ui.session)
 	st.shown = false

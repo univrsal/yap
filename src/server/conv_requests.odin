@@ -330,7 +330,9 @@ conv_subscribe :: proc(s: ^Server, u: ^Conn, id: u32, body: []u8) {
 	}
 	acc := u.account
 	conv := conv_by_id(&s.convs, conv_id)
-	if conv == nil || conv.kind != .Channel || !conv_visible(conv, acc) {
+	// Those who manage channels may join a private channel they aren't in.
+	rejoin := on && can(acc, .Manage_Channels) && conv != nil && conv_manageable(conv, acc)
+	if conv == nil || conv.kind != .Channel || !(conv_visible(conv, acc) || rejoin) {
 		respond(u, id, .Not_Found)
 		return
 	}
@@ -535,9 +537,13 @@ conv_notify :: proc(s: ^Server, u: ^Conn, id: u32, body: []u8) {
 conv_update_request :: proc(s: ^Server, u: ^Conn, id: u32, body: []u8) {
 	up, ok := proto.decode_conv_update(body)
 	conv := conv_by_id(&s.convs, up.conv)
-	// A channel's admin may change its name and topic, and nothing else.
+	// A channel's admin may change its name and topic and whether it is
+	// private, and nothing else.
 	admin := conv != nil && conv_admin(conv, u.account.id) && conv_visible(conv, u.account)
-	admin_only := up.mask & ~u8(proto.CONV_UPDATE_NAME | proto.CONV_UPDATE_TOPIC) == 0
+	admin_only :=
+		up.mask &
+			~u8(proto.CONV_UPDATE_NAME | proto.CONV_UPDATE_TOPIC | proto.CONV_UPDATE_PRIVATE) ==
+		0
 	switch {
 	case !ok:
 		respond(u, id, .Invalid)
@@ -570,13 +576,22 @@ conv_update_request :: proc(s: ^Server, u: ^Conn, id: u32, body: []u8) {
 		position = up.position
 	}
 	flags := conv.flags
-	if up.mask & proto.CONV_UPDATE_FLAGS != 0 {
-		flags = conv.flags - proto.CONV_SETTABLE_FLAGS + up.flags
-		if !channel_flags_ok(flags) {
+	if up.mask & proto.CONV_UPDATE_PRIVATE != 0 {
+		if up.private && .Home in conv.flags {
 			respond(u, id, .Invalid)
 			return
 		}
+		flags = flags + {.Private} if up.private else flags - {.Private}
 	}
+	if up.mask & proto.CONV_UPDATE_FLAGS != 0 {
+		flags = flags - proto.CONV_SETTABLE_FLAGS + up.flags
+	}
+	// A private channel can't be a default one (see channel_flags_ok).
+	if !channel_flags_ok(flags) {
+		respond(u, id, .Invalid)
+		return
+	}
+	was_private := .Private in conv.flags
 	// The old name and topic, for the system messages about the change.
 	old_name := strings.clone(conv.name, context.temp_allocator)
 	old_topic := strings.clone(conv.topic, context.temp_allocator)
@@ -600,7 +615,11 @@ conv_update_request :: proc(s: ^Server, u: ^Conn, id: u32, body: []u8) {
 			system_change_text(old_topic, conv.topic),
 		)
 	}
-	// This also empties the voice room of a channel that became text only.
+	if (.Private in conv.flags) != was_private {
+		system_post(s, conv, u.account.id, .Made_Private if .Private in conv.flags else .Made_Public)
+	}
+	// This also empties the voice room of a channel that became text only or
+	// private.
 	channel_access_changed(s, conv)
 }
 

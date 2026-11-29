@@ -438,6 +438,16 @@ test_conv_update :: proc(t: ^testing.T) {
 	plain := encode_conv_update(buf[:], {conv = 3, mask = CONV_UPDATE_TOPIC, flags = {.Default}})
 	testing.expect_value(t, len(plain), len(body) - 1)
 
+	// So is whether it is private, after the flags.
+	both := encode_conv_update(
+		buf[:],
+		{conv = 3, mask = CONV_UPDATE_FLAGS | CONV_UPDATE_PRIVATE, flags = {.Default}, private = true},
+	)
+	u, ok = decode_conv_update(both)
+	testing.expect(t, ok && u.flags == {.Default} && u.private)
+	_, ok = decode_conv_update(both[:len(both) - 1])
+	testing.expect(t, !ok)
+
 	mbuf: [CONV_MEMBER_SET_SIZE]u8
 	conv, account, on, m_ok := decode_conv_member_set(encode_conv_member_set(&mbuf, 4, 8, true))
 	testing.expect(t, m_ok && conv == 4 && account == 8 && on)

@@ -127,6 +127,38 @@ test_cache_limit :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_back_at_the_end_drops_the_old_pages :: proc(t: ^testing.T) {
+	v: View
+	defer view_destroy(&v)
+	c: Server_Conn
+	c.view = &v
+	defer messages_destroy(&c)
+	key := Timeline_Key{3, 0}
+	cache := new(Conv_Cache)
+	c.msgs.caches[key] = cache
+
+	// Jumped far back and scrolled down to the end again: 400 messages.
+	cache_replace(cache, page(601, 1000), 0)
+	cache.held = true
+
+	// Still away from the end: all of them stay.
+	history_hold(&c, key, true)
+	testing.expect_value(t, len(cache.messages), 400)
+
+	// At the end again: the newest RETURN_PAGES pages stay.
+	history_hold(&c, key, false)
+	first, last := ids(cache)
+	testing.expect_value(t, len(cache.messages), RETURN_PAGES * HISTORY_PAGE)
+	testing.expect(t, last == 1000 && first == 1000 - RETURN_PAGES * HISTORY_PAGE + 1)
+	testing.expect(t, !cache.have_oldest)
+
+	// A window that doesn't reach the end is left alone.
+	cache_replace(cache, page(1, 400), proto.MORE_AFTER)
+	history_hold(&c, key, false)
+	testing.expect_value(t, len(cache.messages), 400)
+}
+
+@(test)
 test_timeline_published :: proc(t: ^testing.T) {
 	v: View
 	defer view_destroy(&v)
