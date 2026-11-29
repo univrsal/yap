@@ -202,6 +202,11 @@ UI_Timeline :: struct {
 	// Whether it was drawn in this frame, and the conversation that was last
 	// reported as read, and to which session (see timeline_reading).
 	shown:        bool,
+	// Whether the conversation was not being read in the last frame (the
+	// window was hidden or unfocused), so that messages that came in
+	// meanwhile are unread and get the "new messages" line when it is looked
+	// at again.
+	idle:         bool,
 	reading:      proto.Conv_Id,
 	reading_to:   rawptr,
 	// The conversation drawn in the last frame, focused or not, and in which
@@ -333,6 +338,14 @@ timeline :: proc(ui: ^UI, st: ^UI_Timeline, key: conn.Timeline_Key, readonly := 
 		}
 		timeline_reset(st, key, unread_line, unread_from)
 		st.seek_mention = mentions > 0
+	}
+	if st.key == key && st.idle && key.root == 0 {
+		// Looked at again after not being read: what came in meanwhile is
+		// new, and is still unread in this frame (timeline_reading marks it
+		// read after the drawing).
+		if unread, read, _ := conn.viewed_unread(v); unread > 0 {
+			st.unread_line, st.unread_from = true, read
+		}
 	}
 	st.shown = true
 	tl: ^conn.View_Timeline
@@ -1607,6 +1620,7 @@ timeline_reading :: proc(ui: ^UI, focused: bool) {
 	if st.shown && st.follow && focused {
 		reading = st.key.conv
 	}
+	st.idle = reading == 0
 	st.open = st.key.conv if st.shown else 0
 	st.open_to = rawptr(ui.session)
 	st.shown = false
