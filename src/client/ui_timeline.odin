@@ -1506,6 +1506,14 @@ message_mouse :: proc(
 	readonly := false,
 ) {
 	ctx := &ui.ctx
+	if m.kind == .Text && .Deleted not_in m.flags && m.sender != ui.view.me {
+		me := ui.view.accounts[ui.view.me]
+		if proto.mentions_account(m.text, ui.view.me, me.roles, here = me.activity == .Online) {
+			tint := theme.mention_me_bg
+			tint.a = 90
+			mu.draw_rect(ctx, block, tint)
+		}
+	}
 	lit := st.lit == m.id
 	if st.lit_mentions && st.lit_at != {} && m.id > st.unread_from && m.kind == .Text {
 		lit ||= proto.mentions_account(m.text, ui.view.me, ui.view.accounts[ui.view.me].roles)
