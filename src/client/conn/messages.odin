@@ -217,6 +217,12 @@ History_Hold_Command :: struct {
 	held: bool,
 }
 
+// To_End_Command makes a conversation's window reach its end again, after it
+// was scrolled far back (see to_the_end).
+To_End_Command :: struct {
+	key: Timeline_Key,
+}
+
 // Opens a thread (fetches its replies and its root, and keeps them up to date),
 // or closes it.
 Thread_Command :: struct {
