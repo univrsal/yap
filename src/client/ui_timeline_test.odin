@@ -62,11 +62,12 @@ timeline_test_end :: proc(tt: ^Timeline_Test) {
 // timeline_test_frame draws a frame of the timeline in a window that is
 // `rect`, which only counts in the first frame (as for any microui window).
 @(private = "file")
-timeline_test_frame :: proc(tt: ^Timeline_Test, rect := mu.Rect{0, 0, 400, 300}) {
+timeline_test_frame :: proc(tt: ^Timeline_Test, rect := mu.Rect{0, 0, 400, 300}, below: i32 = 0) {
 	ctx := &tt.ui.ctx
 	mu.begin(ctx)
 	if mu.begin_window(ctx, "w", rect, {.NO_TITLE, .NO_RESIZE, .NO_CLOSE}) {
-		mu.layout_row(ctx, {-1}, -1)
+		// `below` is room left under the timeline, as for the composer.
+		mu.layout_row(ctx, {-1}, -1 - below)
 		timeline(tt.ui, &tt.st, tt.key)
 		tt.cnt = mu.get_container(ctx, "timeline") // TIMELINE_PANEL
 		mu.end_window(ctx)
@@ -160,4 +161,66 @@ test_timeline_inline_picture_height :: proc(t: ^testing.T) {
 	testing.expect_value(t, inline_drawn - inline_cached, plain_drawn - plain_cached)
 	// The picture (100 high, and its spacing) and one more line of text are in it.
 	testing.expect(t, inline_cached > plain_cached + 100)
+}
+
+// minimize_and_restore draws a few frames of the window as Windows lays out a
+// minimized one (237x39, which leaves the timeline less than no height under
+// what is below it), then a few at its usual size again.
+@(private = "file")
+minimize_and_restore :: proc(tt: ^Timeline_Test) {
+	win := mu.get_container(&tt.ui.ctx, "w")
+	normal := win.rect
+	win.rect = {0, 0, 237, 39}
+	for _ in 0 ..< 3 {
+		timeline_test_frame(tt, below = 150)
+	}
+	win.rect = normal
+	for _ in 0 ..< 3 {
+		timeline_test_frame(tt, below = 150)
+	}
+}
+
+// Messages long enough to wrap, the more so the narrower the window.
+@(private = "file")
+long_messages :: proc(tt: ^Timeline_Test) {
+	for &m in (&tt.ui.view.timelines[tt.key]).messages {
+		m.text = "a message that is long enough to wrap onto a few lines when the window is narrow, and onto very many when it is minimized"
+	}
+}
+
+// Minimizing and restoring a timeline that was at its end leaves it there.
+@(test)
+test_timeline_minimize_keeps_end :: proc(t: ^testing.T) {
+	tt := timeline_test_start(60)
+	defer timeline_test_end(tt)
+	long_messages(tt)
+	for _ in 0 ..< 3 {
+		timeline_test_frame(tt, below = 150)
+	}
+	testing.expect(t, tt.st.follow)
+	at_end := tt.cnt.scroll.y
+	minimize_and_restore(tt)
+	testing.expect_value(t, tt.cnt.scroll.y, at_end)
+	testing.expect(t, tt.st.follow)
+}
+
+// Scrolled up into the history, minimizing and restoring keeps the same
+// message at the top.
+@(test)
+test_timeline_minimize_keeps_place :: proc(t: ^testing.T) {
+	tt := timeline_test_start(60)
+	defer timeline_test_end(tt)
+	long_messages(tt)
+	for _ in 0 ..< 3 {
+		timeline_test_frame(tt, below = 150)
+	}
+	tt.cnt.scroll.y -= 500
+	for _ in 0 ..< 3 {
+		timeline_test_frame(tt, below = 150)
+	}
+	testing.expect(t, !tt.st.follow)
+	place, anchor := tt.cnt.scroll.y, tt.st.anchor
+	minimize_and_restore(tt)
+	testing.expect_value(t, tt.st.anchor, anchor)
+	testing.expect_value(t, tt.cnt.scroll.y, place)
 }

@@ -564,6 +564,14 @@ timeline :: proc(ui: ^UI, st: ^UI_Timeline, key: conn.Timeline_Key, readonly := 
 	mu.end_panel(ctx)
 	back_to_end_button(ui, st, tl, rect, max_scroll)
 
+	// A panel with no height can't scroll, and microui puts it back at the
+	// top. That happens while the window is minimized (Windows lays it out
+	// 237x39), and is not the user moving it: stay where it was, or it is
+	// all the way up once the window is restored.
+	if cnt.body.h <= 0 {
+		cnt.scroll.y = scroll
+	}
+
 	// How far the panel moved itself in this frame: its scrollbar, or a
 	// selection dragged past its edge (the wheel's is `moved`, next frame).
 	dragged := cnt.scroll.y - scroll
