@@ -9,6 +9,7 @@ import "core:fmt"
 import "core:strings"
 import "core:sync"
 import mu "vendor:microui"
+import "client:prof"
 
 // Channels in the UI (conn/convs.odin is the network's end of it).
 //
@@ -112,6 +113,7 @@ rights_in :: proc(v: ^conn.View, conv: proto.Conv_Id) -> proto.Conv_Rights {
 // channel_list is the panel of our channels, with who is talking in each.
 // Call with the View locked.
 channel_list :: proc(ui: ^UI) {
+	prof.zone("channel_list")
 	ctx := &ui.ctx
 	v := ui.view
 
@@ -346,6 +348,7 @@ NOTES_NAME :: "Notes to self"
 // narrow window it also leads back to the list. Our notes have no members to
 // show and no voice room. Call with the View locked.
 conversation_header :: proc(ui: ^UI, narrow: bool) {
+	prof.zone("conversation_header")
 	ctx := &ui.ctx
 	v := ui.view
 	ch := conn.viewed_channel(v)

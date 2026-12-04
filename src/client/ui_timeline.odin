@@ -12,6 +12,7 @@ import "client:conn"
 import "client:render"
 import "client:richtext"
 import "common:proto"
+import "client:prof"
 
 _ :: log // only used when TIMELINE_DEBUG
 
@@ -307,6 +308,7 @@ timeline_reset :: proc(
 // being looked at, a channel or a DM (`st` is ui.timeline), or one of its
 // threads (`st` is its window's). Call with the View locked.
 timeline :: proc(ui: ^UI, st: ^UI_Timeline, key: conn.Timeline_Key, readonly := false) {
+	prof.zone("timeline")
 	ctx := &ui.ctx
 	v := ui.view
 	// Messages are in the chat's text size (settings.chat_scale), and
@@ -402,10 +404,12 @@ timeline :: proc(ui: ^UI, st: ^UI_Timeline, key: conn.Timeline_Key, readonly := 
 	if key.root != 0 {
 		y += message_height(ui, st, {root}, 0, width) if have_root else usual_row_height(ctx)
 	}
+	z_heights := prof.begin("timeline.all_heights")
 	for i in 0 ..< n {
 		tops[i] = y
 		y += message_height(ui, st, msgs, i, width)
 	}
+	prof.end(z_heights)
 	tops[n] = y
 	total := y + st.outbox_h
 	max_scroll := max(total + 2 * pad - view_h, 0)
@@ -502,6 +506,7 @@ timeline :: proc(ui: ^UI, st: ^UI_Timeline, key: conn.Timeline_Key, readonly := 
 	// replies to the same thread.
 	bar_end: i32
 	bar_root: proto.Msg_Id
+	z_laid_out := prof.begin("timeline.laid_out")
 	for i in first ..< last {
 		start := layout.next_row
 		// Where the message itself is: below the lines above it, and the gap
@@ -539,6 +544,7 @@ timeline :: proc(ui: ^UI, st: ^UI_Timeline, key: conn.Timeline_Key, readonly := 
 			_ = start
 		}
 	}
+	prof.end(z_laid_out)
 	st.laid_out = last - first
 	if last < n {
 		spacer(ctx, tops[n] - tops[last], spacing)
@@ -1017,6 +1023,7 @@ message_height :: proc(
 	i: int,
 	full: i32,
 ) -> i32 {
+	prof.zone("message_height")
 	new_day, new_line, merged, reply_line := message_flags(ui, st, msgs, i)
 	m := msgs[i]
 	replies := m.reply_count if has_thread_line(st, m) else 0
@@ -1138,6 +1145,7 @@ timeline_message :: proc(
 ) -> (
 	from: i32,
 ) {
+	prof.zone("timeline_message")
 	ctx := &ui.ctx
 	v := ui.view
 	m := msgs[i]
@@ -1423,6 +1431,7 @@ reaction_rows :: proc(ui: ^UI, m: conn.View_Message, width: i32) -> [][dynamic]C
 
 @(private = "file")
 reactions_height :: proc(ui: ^UI, m: conn.View_Message, width: i32) -> i32 {
+	prof.zone("reactions_height")
 	if len(m.reactions) == 0 || .Deleted in m.flags {
 		return 0
 	}
@@ -1587,6 +1596,7 @@ message_mouse :: proc(
 	block: mu.Rect,
 	readonly := false,
 ) {
+	prof.zone("message_mouse")
 	ctx := &ui.ctx
 	if m.kind == .Text && .Deleted not_in m.flags && m.sender != ui.view.me {
 		me := ui.view.accounts[ui.view.me]

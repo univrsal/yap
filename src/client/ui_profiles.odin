@@ -16,6 +16,7 @@ import "client:platform"
 import "client:render"
 import "client:settings"
 import "common:proto"
+import "client:prof"
 
 // Profiles on screen: our status and picture, everyone else's in the lists,
 // a conversation's members, and the settings that our account keeps on the
@@ -415,6 +416,7 @@ members_ask :: proc(ui: ^UI) {
 // members_panel is the members pinned down the right of the session screen,
 // in the current layout cell. Call with the View locked.
 members_panel :: proc(ui: ^UI) {
+	prof.zone("members_panel")
 	ctx := &ui.ctx
 	if ui.view.viewing == 0 {
 		return
@@ -461,9 +463,14 @@ members_list :: proc(ui: ^UI) {
 	Member :: struct {
 		account: proto.Account_Id,
 		name:    string,
+		// The name in lower case, to sort by. Made once here: lowering both
+		// names in every comparison of the sort was most of a frame's layout
+		// in a channel with many members (docs/design/render-perf.md).
+		key:     string,
 		online:  bool,
 		group:   int, // the position of their highest role, or max(int) for none and for offline
 	}
+	z_build := prof.begin("members.build")
 	list := make([dynamic]Member, 0, len(accounts), context.temp_allocator)
 	for a in accounts {
 		e := buddy_entry(v, a, false)
@@ -475,11 +482,14 @@ members_list :: proc(ui: ^UI) {
 		if r := conn.top_role(v, a); online && r >= 0 {
 			group = r
 		}
-		append(&list, Member{a, e.name, online, group})
+		key := strings.to_lower(e.name, context.temp_allocator)
+		append(&list, Member{a, e.name, key, online, group})
 	}
+	prof.end(z_build)
 	// Those who are here come first, grouped by their highest role (the
 	// highest first) and then by name; those who aren't here come last, by
 	// name only.
+	z_sort := prof.begin("members.sort")
 	slice.sort_by(list[:], proc(a, b: Member) -> bool {
 		if a.online != b.online {
 			return a.online
@@ -487,10 +497,9 @@ members_list :: proc(ui: ^UI) {
 		if a.group != b.group {
 			return a.group < b.group
 		}
-		an := strings.to_lower(a.name, context.temp_allocator)
-		bn := strings.to_lower(b.name, context.temp_allocator)
-		return an < bn if an != bn else a.account < b.account
+		return a.key < b.key if a.key != b.key else a.account < b.account
 	})
+	prof.end(z_sort)
 	here := 0
 	for e in list {
 		if e.online {
@@ -506,6 +515,7 @@ members_list :: proc(ui: ^UI) {
 	// would look broken.
 	shown_group := -1 // the group whose heading was last drawn
 	shown_offline := false
+	prof.zone("members.rows")
 	for e, i in list {
 		if !e.online && !shown_offline || e.online && e.group != shown_group {
 			shown_offline = !e.online

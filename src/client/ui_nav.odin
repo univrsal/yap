@@ -3,6 +3,7 @@ package client
 import mu "vendor:microui"
 
 import "client:render"
+import "client:prof"
 
 // Moving through the UI with the keyboard (docs/design/keyboard.md).
 //
@@ -178,6 +179,7 @@ nav_focus_next :: proc(ui: ^UI, id: mu.Id) {
 // and before mu.end (which forgets what the mouse and Enter did, and keeps
 // the text box focus set here).
 nav_frame :: proc(ui: ^UI) {
+	prof.zone("nav_frame")
 	n := &ui.nav
 	ctx := &ui.ctx
 	trap := n.trap

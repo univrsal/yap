@@ -6,6 +6,7 @@ import stbtt "client:wstbtt"
 import "core:strings"
 import "core:unicode"
 import "core:unicode/utf8"
+import "client:prof"
 
 // Text shaping: scripts whose letters change shape with their neighbors
 // (Arabic, the Indic scripts, Thai, Hebrew's marks), combining marks, and
@@ -110,6 +111,7 @@ shaping_frame :: proc(sh: ^Shaping) {
 // join or reorder their letters, combining marks, joiners. Latin, Greek,
 // Cyrillic, CJK, symbols and emoji don't.
 needs_shaping :: proc(f: ^Font, text: string) -> bool {
+	prof.zone("needs_shaping")
 	if f.sys == nil {
 		return false
 	}
@@ -163,6 +165,7 @@ complex_rune :: proc(r: rune) -> bool {
 // the characters' fonts are picked by `f`'s faces (which are the same in
 // all of them too).
 shaped_text :: proc(f: ^Font, style: Font_Style, text: string) -> Shaped {
+	prof.zone("shaped_text")
 	sh := &f.sys.shaping
 	key_buf := make([]u8, len(text) + 1, context.temp_allocator)
 	key_buf[0] = u8(style)

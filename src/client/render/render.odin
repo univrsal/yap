@@ -5,6 +5,7 @@ import "core:math"
 import "core:time"
 import "core:unicode/utf8"
 import mu "vendor:microui"
+import "client:prof"
 
 // Draws microui's command list. Rects and text are quads from the font atlas
 // (font.odin), which is rasterized at the display's density so they stay sharp
@@ -658,6 +659,7 @@ ui_font_em :: proc(font: mu.Font) -> f32 {
 
 // microui text metrics, in logical pixels.
 ui_text_width :: proc(font: mu.Font, text: string) -> i32 {
+	prof.zone("ui_text_width")
 	return i32(math.ceil(font_text_width(&slot_of(g_fonts, font).font, text, font_style(font))))
 }
 

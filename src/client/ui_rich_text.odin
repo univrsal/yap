@@ -10,6 +10,7 @@ import "client:platform"
 import "client:render"
 import "client:richtext"
 import "common:proto"
+import "client:prof"
 
 // A message's text as the timeline draws it: its markdown is parsed
 // (richtext.markdown_parse) and laid out in lines.
@@ -490,6 +491,7 @@ rich_link_id :: proc(item: i64, start: int) -> uintptr {
 // be selected as `item`, in `color` except for parts that are coloured
 // otherwise.
 rich_text :: proc(ui: ^UI, r: ^Rich, color: mu.Color, item: i64) {
+	prof.zone("rich_text")
 	ctx := &ui.ctx
 	select_item(ui, item, r.text)
 	width := mu.get_layout(ctx).body.w

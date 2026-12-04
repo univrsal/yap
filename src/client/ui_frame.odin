@@ -1,5 +1,6 @@
 package client
 
+import "client:prof"
 import "base:intrinsics"
 import "client:audio"
 import "client:clipboard"
@@ -291,11 +292,18 @@ draw_frame :: proc(ui: ^UI) {
 	scroll_step(ui)
 	profile_inject(ui)
 	times.layout = time.tick_now()
-	mu.begin(&ui.ctx)
-	ui.meter_shown = false // until gate_settings draws it again (it sets this when it draws the meter)
-	layout(ui, i32(m.logical_w), i32(m.logical_h))
-	nav_frame(ui)
-	mu.end(&ui.ctx)
+	{
+		prof.zone("layout_phase")
+		mu.begin(&ui.ctx)
+		ui.meter_shown = false // until gate_settings draws it again (it sets this when it draws the meter)
+		{
+			prof.zone("layout")
+			layout(ui, i32(m.logical_w), i32(m.logical_h))
+		}
+		nav_frame(ui)
+		prof.zone("mu.end")
+		mu.end(&ui.ctx)
+	}
 	times.post = time.tick_now()
 	clock_redraws(ui)
 	settle(ui)

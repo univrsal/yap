@@ -173,20 +173,104 @@ An unoptimized build (plain `build.bat`) is ~3x slower in layout
   matter more on a weak or integrated GPU, at a high resolution (fill), or on
   the OpenGL/Metal backends, which aren't measured yet.
 
-## Step 2: find out where layout goes
+## Step 2: where layout goes
 
-Before choosing an optimization, break layout down:
+### Zones
 
-1. A sampling profiler on `bin\yap.exe -bench:30 -bench-scenario:Scroll`
-   (the PDB is there): which procs dominate inside `layout`. Suspects: text
-   measurement and shaping (`font_text_width`, `shaped_text`) called for every
-   message every frame, wrapping/markdown parsing of messages
-   (`ui_rich_text.odin`, `richtext`), and avatar/picture lookups.
-2. Spall zones (`core:prof/spall`) around the big layout procs (sidebar,
-   timeline, composer, member list) to attribute time per area of the screen,
-   behind `-profile`.
+`client:prof` (src/client/prof/prof.odin) is a small hierarchical timer for
+the UI thread. `prof.zone("name")` times the rest of the scope, and
+`prof.begin`/`prof.end` time a stretch that isn't a scope of its own. Each
+zone keeps its call count, its total (inclusive) time, and its self time,
+which is the total less the zones inside it.
 
-Likely directions after that: caching laid-out messages (wrapped lines,
-shaped runs) keyed by text + width + zoom, and skipping layout of messages
-that are scrolled out of view. Those cut layout itself. Partial redraws and
-batching stay on the list for later, measured with the same benches.
+Zones are only compiled in with `-define:YAP_PROF=true`
+(`build.bat -o:size -define:YAP_PROF=true`); otherwise they are empty procs
+and cost nothing, and `-profile`/`-bench` report the phases only. Compiled in,
+a zone costs a check of a thread-local bool while profiling is off. With
+`-profile` or during `-bench`, the summary lists every zone per frame:
+
+```
+zone                          calls   total ms    self ms  (per frame)
+```
+
+Zones are on the top-level areas (rail, header, channel list, side panel,
+members, floating windows, menus), on the timeline's two loops (all
+heights, laid-out messages), on the per-message procs (`timeline_message`,
+`chat_message`, `rich_text`, `message_height`), and on text measuring
+(`ui_text_width`, `font_text_width`, `needs_shaping`, `shaped_text`,
+`markdown_parse`).
+
+Zones add ~0.5 ms to a frame while they are measuring, nearly all of it in
+the ~2300 text-measuring calls, so those zones overstate their own share.
+Compare phase times (layout, frame) only between builds without them.
+
+### Breakdown (Static, same setup as the baseline, zones on)
+
+| zone                      | calls/frame | total ms | self ms |
+|---------------------------|------------:|---------:|--------:|
+| layout                    | 1           | 2.24     |         |
+| **members_panel**         | 1           | **1.38** |         |
+| - **members.sort**        | 1           | **1.24** | 1.24    |
+| - members.rows            | 1           | 0.13     | 0.05    |
+| - members.build           | 1           | 0.01     | 0.01    |
+| side_panel / timeline     | 1           | 0.84     |         |
+| - timeline.laid_out       | 1           | 0.68     |         |
+| -- timeline_message       | 26          | 0.67     | 0.08    |
+| --- rich_text             | 28          | 0.54     | 0.10    |
+| ---- ui_text_width        | 2293        | 0.63     | 0.17    |
+| ----- font_text_width     | 2293        | 0.46     | 0.35    |
+| ----- needs_shaping       | 2486        | 0.11     | 0.11    |
+| - timeline.all_heights    | 1           | 0.16     |         |
+| -- message_height         | 50          | 0.16     | 0.07    |
+| everything else           |             | < 0.03 each |      |
+
+Scroll is the same, except that more messages are laid out (36), so the
+timeline is 1.25 ms and text measuring is ~3250 calls.
+
+### What this says
+
+1. **Sorting the member list is ~55% of layout.** `members_list`
+   (ui_profiles.odin) builds and sorts every member each frame, and its
+   comparator calls `strings.to_lower` on both names for *every comparison*
+   (O(n log n) allocations). Lowercasing each name once before sorting, or
+   keeping the sorted list until the members, their presence or roles
+   change, should take ~1.2 ms of the ~2.0 ms layout away.
+2. **The timeline's cost is text measuring.** ~2300 `ui_text_width` calls
+   per frame for ~26 laid-out messages: rich text is measured piece by piece
+   (word by word while wrapping) every frame. Each piece is cheap (~0.2 µs),
+   but they add up to ~0.5 ms. Caching the wrapped and measured lines per
+   message (the timeline already caches layouts by message id in
+   `st.layouts`, which keeps `message_height` cheap) would remove most of
+   it while drawing too.
+3. Heights for all loaded messages (`timeline.all_heights`, 50) are only
+   ~0.16 ms thanks to that cache, and the rest of the UI is noise.
+
+With 1 and 2 done, layout would be ~0.3-0.5 ms. Render (~0.1 ms CPU) and
+present then become a real share of the frame, which is where batching and
+partial redraws come back in.
+
+## Step 3: the member list's sort
+
+`members_list` now lowercases each name once, into the `Member` it sorts,
+instead of in every comparison. The order is the same (same keys, same tie
+break on the account id).
+
+With zones (`YAP_PROF=true`), Static:
+
+| zone          | before   | after    |
+|---------------|---------:|---------:|
+| members.sort  | 1.24     | 0.04     |
+| members.build | 0.01     | 0.05     |
+| members_panel | 1.38     | 0.22     |
+
+Without zones, against the baseline (mean ms, release build):
+
+| phase  | Static before | Static after | Scroll before | Scroll after |
+|--------|--------------:|-------------:|--------------:|-------------:|
+| layout | 2.04          | **0.68**     | 2.16          | **0.86**     |
+| frame  | 2.34          | **1.00**     | 2.47          | **1.16**     |
+| frames/s (bench) | 423 | 979          | 401           | 842          |
+
+Layout is now ~70% of a frame. The timeline's text measuring (item 2 above)
+is most of what is left of it. Present (~0.17 ms), render (~0.1 ms) and the
+GPU (~0.1 ms) are now about a third of the frame.

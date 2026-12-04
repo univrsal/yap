@@ -1,5 +1,6 @@
 package client
 
+import "client:prof"
 import "client:render"
 import log "common:wlog"
 import "core:fmt"
@@ -49,6 +50,10 @@ Profile :: struct {
 	started:     time.Tick, // when the client started (for the warmup)
 	measuring:   bool, // the bench is running
 	frame:       int, // frames since the bench started, for the scenarios
+	// The layout's zones (client:prof) summed over the samples, by the
+	// zone's index.
+	zones:       [prof.MAX_ZONES]prof.Zone_Stat,
+	zone_count:  int,
 }
 
 // Profile_Times are the ticks between the phases of draw_frame.
@@ -68,6 +73,7 @@ profile_init :: proc(ui: ^UI, opts: Profile_Options) {
 	p.since = p.started
 	if p.opts.on && opts.bench == 0 {
 		render.gpu_timing(&ui.renderer.gpu, true)
+		prof.enable(true)
 		log.info("profile: timing frames, summary every 2 s")
 	}
 	if opts.bench > 0 {
@@ -77,6 +83,9 @@ profile_init :: proc(ui: ^UI, opts: Profile_Options) {
 			opts.bench,
 			opts.warmup,
 		)
+	}
+	if p.opts.on && !prof.ENABLED {
+		log.info("profile: layout zones not compiled in; build with -define:YAP_PROF=true for them")
 	}
 }
 
@@ -106,8 +115,9 @@ profile_tick :: proc(ui: ^UI) {
 		p.measuring = true
 		p.frame = 0
 		p.since = now
-		clear(&p.samples)
-		clear(&p.gpu)
+		profile_clear(p)
+		prof.enable(true)
+		_ = prof.take()
 		// Throughput, not the display's rate.
 		render.gpu_swap_interval(&ui.renderer.gpu, 0)
 		render.gpu_timing(&ui.renderer.gpu, true)
@@ -171,10 +181,18 @@ profile_frame :: proc(ui: ^UI, t: Profile_Times) {
 	if d, ok := render.gpu_frame_time(&ui.renderer.gpu); ok {
 		append(&p.gpu, d)
 	}
+	zones := prof.take()
+	p.zone_count = len(zones)
+	for z, i in zones {
+		sum := &p.zones[i]
+		sum.name = z.name
+		sum.calls += z.calls
+		sum.total += z.total
+		sum.self += z.self
+	}
 	if p.opts.bench == 0 && time.tick_since(p.since) >= PROFILE_REPORT {
 		log.info(profile_summary(ui, context.temp_allocator))
-		clear(&p.samples)
-		clear(&p.gpu)
+		profile_clear(p)
 		p.since = time.tick_now()
 	}
 }
@@ -183,6 +201,7 @@ profile_frame :: proc(ui: ^UI, t: Profile_Times) {
 profile_bench_done :: proc(ui: ^UI) {
 	p := &ui.profile
 	p.measuring = false
+	prof.enable(false)
 	log.info(profile_summary(ui, context.temp_allocator))
 	if p.opts.out != "" {
 		json := profile_json(ui, context.temp_allocator)
@@ -193,6 +212,37 @@ profile_bench_done :: proc(ui: ^UI) {
 		}
 	}
 	ui.quitting = true
+}
+
+@(private = "file")
+profile_clear :: proc(p: ^Profile) {
+	clear(&p.samples)
+	clear(&p.gpu)
+	p.zones = {}
+	p.zone_count = 0
+}
+
+// The zones by their time, the most first, with their means per frame.
+@(private = "file")
+Zone_Mean :: struct {
+	name:               string,
+	calls, total, self: f64, // per frame; ms
+}
+
+@(private = "file")
+zone_means :: proc(p: ^Profile) -> []Zone_Mean {
+	out := make([]Zone_Mean, p.zone_count, context.temp_allocator)
+	N := f64(max(len(p.samples), 1))
+	for z, i in p.zones[:p.zone_count] {
+		out[i] = {
+			name  = z.name,
+			calls = f64(z.calls) / N,
+			total = time.duration_milliseconds(z.total) / N,
+			self  = time.duration_milliseconds(z.self) / N,
+		}
+	}
+	slice.sort_by(out, proc(a, b: Zone_Mean) -> bool {return a.total > b.total})
+	return out
 }
 
 // Mean, median, 95th percentile and maximum of some durations, in ms.
@@ -380,6 +430,22 @@ profile_summary :: proc(ui: ^UI, allocator := context.allocator) -> string {
 		c.flushes[.End],
 		c.atlas_uploads,
 	)
+	if zs := zone_means(&ui.profile); len(zs) > 0 {
+		fmt.sbprintf(
+			&b,
+			"\n  %-24s %10s %10s %10s  (per frame)",
+			"zone",
+			"calls",
+			"total ms",
+			"self ms",
+		)
+		for z in zs {
+			if z.calls == 0 {
+				continue
+			}
+			fmt.sbprintf(&b, "\n  %-24s %10.1f %10.3f %10.3f", z.name, z.calls, z.total, z.self)
+		}
+	}
 	return strings.to_string(b)
 }
 
@@ -431,6 +497,23 @@ profile_json :: proc(ui: ^UI, allocator := context.allocator) -> string {
 		c.flushes[.End],
 		c.atlas_uploads,
 	)
-	fmt.sbprintf(&b, "}\n")
+	fmt.sbprintf(&b, "  ,\"zones\": [")
+	first := true
+	for z in zone_means(&ui.profile) {
+		if z.calls == 0 {
+			continue
+		}
+		fmt.sbprintf(
+			&b,
+			"%s\n    {\"name\": \"%s\", \"calls\": %.2f, \"total\": %.4f, \"self\": %.4f}",
+			"" if first else ",",
+			z.name,
+			z.calls,
+			z.total,
+			z.self,
+		)
+		first = false
+	}
+	fmt.sbprintf(&b, "\n  ]\n}\n")
 	return strings.to_string(b)
 }

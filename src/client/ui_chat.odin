@@ -14,6 +14,7 @@ import "client:render"
 import "client:richtext"
 import glfw "client:wglfw"
 import "common:proto"
+import "client:prof"
 
 
 // The right-hand side of the session screen: the channel's text chat, or
@@ -123,6 +124,7 @@ side_panel :: proc(ui: ^UI, narrow: bool) {
 		side_tab_buttons(ui, chat_label)
 	}
 
+	prof.zone("side_panel.tab")
 	switch ui.chat.tab {
 	case .Chat:
 		// In a narrow window an open thread takes the conversation's
@@ -239,6 +241,7 @@ composer_button_size :: proc(ctx: ^mu.Context) -> i32 {
 // is: two lines or more of the chat's text (see ui_text_area.odin), and the
 // strip for its buttons.
 composer_height :: proc(ui: ^UI, c: Composer) -> i32 {
+	prof.zone("composer_height")
 	// On a phone, one line to start with, to leave room for the messages.
 	c.area.min_lines = 1 if ui.compact else COMPOSER_LINES
 	c.area.footer = composer_button_size(&ui.ctx) + COMPOSER_INSET
@@ -411,6 +414,7 @@ chat_text_area :: proc(ui: ^UI, c: Composer) -> mu.Result_Set {
 
 @(private = "file")
 chat_input :: proc(ui: ^UI) {
+	prof.zone("chat_input")
 	composer_bar(
 		ui,
 		composer_of(ui, 0),
@@ -701,6 +705,7 @@ chat_block_height :: proc(ctx: ^mu.Context, merged: bool, body: i32, tight := fa
 // wrapped_lines is how many lines wrapped_text breaks `text` into at
 // `width`.
 wrapped_lines :: proc(ctx: ^mu.Context, text: string, width: i32) -> (n: i32) {
+	prof.zone("wrapped_lines")
 	font := ctx.style.font
 	rest := text
 	for len(rest) > 0 {
@@ -909,6 +914,7 @@ chat_message :: proc(
 	item: i64, // the header's. The text is the next one
 	tight := false,
 ) {
+	prof.zone("chat_message")
 	ctx := &ui.ctx
 	font := ctx.style.font
 	// 1, not 0: a height of 0 tells layout_row to fall back to the
@@ -1007,6 +1013,7 @@ clicked_not_dragged :: proc(ui: ^UI) -> bool {
 // A message's text uses rich_text instead.
 @(private = "file")
 wrapped_text :: proc(ui: ^UI, text: string, color: mu.Color, item: i64) {
+	prof.zone("wrapped_text")
 	ctx := &ui.ctx
 	font := ctx.style.font
 	select_item(ui, item, text)
@@ -1041,6 +1048,7 @@ emoji_fit :: proc(r: mu.Rect, span: int) -> mu.Rect {
 // wraps it: text[:end] is drawn, and the next line starts at `next`
 // (after the newline or the spaces it broke at).
 wrap_line :: proc(ctx: ^mu.Context, font: mu.Font, text: string, width: i32) -> (end, next: int) {
+	prof.zone("wrap_line")
 	end = line_end(ctx, font, text, width)
 	return end, len(text) - len(next_line(text, end))
 }

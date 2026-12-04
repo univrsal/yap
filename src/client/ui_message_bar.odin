@@ -11,6 +11,7 @@ import "client:render"
 import "client:richtext"
 import "client:settings"
 import "common:proto"
+import "client:prof"
 
 // The bar over a message. It is shown at the message's top right corner while
 // the pointer is on the message, and offers to react to it, reply in its
@@ -123,6 +124,7 @@ message_bar_track :: proc(
 // handles its buttons. Call with the View locked, after every timeline of the
 // frame.
 message_bar :: proc(ui: ^UI) {
+	prof.zone("message_bar")
 	ctx := &ui.ctx
 	v := ui.view
 	b := &ui.msg_bar
