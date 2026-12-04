@@ -197,6 +197,14 @@ UI_Timeline :: struct {
 	// `unread_from` (which may be 0: all of them).
 	unread_line:  bool,
 	unread_from:  proto.Msg_Id,
+	// The line stays where it is until it has been seen: it was in view at
+	// the end, or the end was gone back to after scrolling away from it
+	// (timeline_reading). Until then, messages that come in while the
+	// conversation isn't being read (scrolled up to read the ones under the
+	// line, say) don't move it down to them.
+	line_seen:    bool,
+	line_in_view: bool, // the line is on screen in this frame, or below it
+	left_end:     bool, // scrolled up since the conversation was last read
 	// Whether the window reaches the conversation's first message in this
 	// frame, so that the line can go above the first message shown.
 	at_start:     bool,
@@ -359,9 +367,11 @@ timeline :: proc(ui: ^UI, st: ^UI_Timeline, key: conn.Timeline_Key, readonly := 
 	if st.key == key && st.idle && key.root == 0 {
 		// Looked at again after not being read: what came in meanwhile is
 		// new, and is still unread in this frame (timeline_reading marks it
-		// read after the drawing).
-		if unread, read, _ := conn.viewed_unread(v); unread > 0 {
-			st.unread_line, st.unread_from = true, read
+		// read after the drawing). A line that hasn't been seen yet stays
+		// where it is.
+		unread, read, _ := conn.viewed_unread(v)
+		if unread > 0 && (!st.unread_line || st.line_seen) {
+			st.unread_line, st.unread_from, st.line_seen = true, read, false
 		}
 	}
 	st.shown = true
@@ -633,6 +643,26 @@ timeline :: proc(ui: ^UI, st: ^UI_Timeline, key: conn.Timeline_Key, readonly := 
 		(tl == nil || tl.have_newest)
 	if up || (st.follow && tl != nil && !tl.loading) {
 		st.to_end = false // scrolled away from the end, or already there (with its messages loaded)
+	}
+	if up {
+		st.left_end = true
+	}
+	// Whether the "new messages" line is on screen or below it (for
+	// timeline_reading): where the message under it starts, at or below
+	// the top of the view.
+	st.line_in_view = false
+	if st.unread_line {
+		from := st.unread_from
+		for i in first ..< last {
+			after := st.at_start
+			if i > 0 {
+				after = msgs[i - 1].id <= from
+			}
+			if msgs[i].id > from && after {
+				st.line_in_view = tops[i] >= cnt.scroll.y
+				break
+			}
+		}
 	}
 	// Looking at older messages: new ones are not to push them out.
 	held := !st.follow && !st.to_end
@@ -1795,6 +1825,15 @@ timeline_reading :: proc(ui: ^UI, focused: bool) {
 		reading = st.key.conv
 	}
 	st.idle = reading == 0
+	// The "new messages" line has been seen once it is in view while the
+	// conversation is read, or the end is gone back to after scrolling away
+	// from it. Only then may the next messages that come in move it.
+	if reading != 0 {
+		if st.left_end || st.line_in_view {
+			st.line_seen = true
+		}
+		st.left_end = false
+	}
 	st.open = st.key.conv if st.shown else 0
 	st.open_to = rawptr(ui.session)
 	st.shown = false
