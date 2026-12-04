@@ -6,6 +6,7 @@ import "core:strings"
 import mu "vendor:microui"
 
 import "client:conn"
+import "client:render"
 import "common:proto"
 
 // The Channels category of the settings' server tab, for users who may make
@@ -198,18 +199,19 @@ channel_admin_list :: proc(ui: ^UI) {
 		mu.push_id(ctx, uintptr(e.id))
 		defer mu.pop_id(ctx)
 		mu.layout_row(ctx, {-1})
-		label := fmt.tprintf(
-			"%s%s%s",
-			e.name,
-			" 🔒" if .Private in e.flags else "",
-			" ⭐" if .Default in e.flags else "",
-		)
+		// At the row's end, what sets the channel apart (it can't be both).
+		end_icon: Maybe(render.Icon)
+		if .Private in e.flags {
+			end_icon = render.Icon.Lock
+		} else if .Default in e.flags {
+			end_icon = render.Icon.Star
+		}
 		saved := ctx.style.colors[.TEXT]
 		if !e.member {
 			// Ours to manage, but not one we're in.
 			ctx.style.colors[.TEXT] = theme.dim
 		}
-		if .SUBMIT in list_row(ctx, "channel", label, a.conv == e.id) {
+		if .SUBMIT in list_row(ctx, "channel", e.name, a.conv == e.id, end_icon = end_icon) {
 			a.conv = e.id
 			a.confirm = false
 		}

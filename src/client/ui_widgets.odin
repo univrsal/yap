@@ -388,13 +388,15 @@ keyed_toggle :: proc(ctx: ^mu.Context, label: string) {
 // button submits it. With `accent`, the selected one is in the accent color
 // (what is shown: a settings category, the channel that is open), rather than
 // grey (the current choice in a dropdown or a list of options). With an
-// `icon`, it is in front of the text, in the text's color.
+// `icon`, it is in front of the text, in the text's color, and with an
+// `end_icon` at the row's right end (list_row_end_w is how much that takes).
 list_row :: proc(
 	ctx: ^mu.Context,
 	id_name, label: string,
 	selected: bool,
 	accent := false,
 	icon: Maybe(render.Icon) = nil,
+	end_icon: Maybe(render.Icon) = nil,
 ) -> (
 	res: mu.Result_Set,
 ) {
@@ -429,9 +431,21 @@ list_row :: proc(
 		text_r.x += moved
 		text_r.w -= moved
 	}
+	if end, ok := end_icon.?; ok {
+		w := list_row_end_w(ctx)
+		at := mu.Rect{r.x + r.w - w, r.y, render.ICON_SIZE, r.h}
+		mu.draw_icon(ctx, render.icon_id(end), at, ctx.style.colors[.TEXT])
+		text_r.w -= w - ctx.style.padding + LIST_ICON_GAP
+	}
 	mu.draw_control_text(ctx, label, text_r, .TEXT, {})
 	ctx.style.font, ctx.style.colors[.TEXT] = saved, saved_text
 	return
+}
+
+// list_row_end_w is how much of a list_row's right end its `end_icon` takes,
+// for whatever else is drawn there (such as the channel list's badges).
+list_row_end_w :: proc(ctx: ^mu.Context) -> i32 {
+	return render.ICON_SIZE + ctx.style.padding
 }
 
 // How far a list_row's text is from its icon.

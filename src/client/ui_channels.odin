@@ -201,7 +201,6 @@ channel_rows :: proc(ui: ^UI) {
 
 		mu.layout_row(ctx, {-1}, row_h)
 		viewing := ch.id == v.viewing
-		label := fmt.tprintf("%s%s", ch.name, " 🔒" if ch.private else "")
 		// Unread and notifying: brighter, as well as showing the count. A
 		// channel that is only for mentions or muted stays quiet.
 		saved := ctx.style.colors[.TEXT]
@@ -216,16 +215,28 @@ channel_rows :: proc(ui: ^UI) {
 		// When narrow, the list is all there is on screen, so no channel is open.
 		// What kind of channel it is: text only, or with a voice room too.
 		icon := render.Icon.Channel if .Text_Only in ch.flags else render.Icon.Voice_Channel
+		// A private channel has a lock at the row's right end, left of which
+		// go the badges.
+		end_icon: Maybe(render.Icon) = render.Icon.Lock if ch.private else nil
 		clicked :=
 			.SUBMIT in
-			list_row(ctx, "view", label, viewing && !ui.narrow, accent = true, icon = icon)
+			list_row(
+				ctx,
+				"view",
+				ch.name,
+				viewing && !ui.narrow,
+				accent = true,
+				icon = icon,
+				end_icon = end_icon,
+			)
+		lock_w := list_row_end_w(ctx) if ch.private else 0
 		ctx.style.font = saved_font
 		ctx.style.colors[.TEXT] = saved
 		if ctx.hover_id == mu.get_id(ctx, "view") && .RIGHT in ctx.mouse_pressed_bits {
 			ui.channels.menu_conv, ui.channels.menu_asked = ch.id, true
 		}
 		if ch.unread > 0 {
-			w := unread_badge(ctx, ctx.last_rect, ch.unread, ch.notify != .All)
+			w := unread_badge(ctx, ctx.last_rect, ch.unread, ch.notify != .All, lock_w)
 			if ch.mentions > 0 {
 				mention_badge(ctx, ctx.last_rect, ch.mentions, w)
 			}
@@ -495,16 +506,17 @@ join_voice :: proc(ui: ^UI, ch: conn.View_Channel) {
 }
 
 // unread_badge draws a count of unread messages at the right end of
-// `r`, and returns how much of the row it took.
+// `r`, leaving `taken` of it, and returns how much of the row it and that
+// took.
 @(private = "file")
-unread_badge :: proc(ctx: ^mu.Context, r: mu.Rect, count: int, muted: bool) -> i32 {
+unread_badge :: proc(ctx: ^mu.Context, r: mu.Rect, count: int, muted: bool, taken: i32) -> i32 {
 	return badge(
 		ctx,
 		r,
 		conn.unread_count(count),
 		theme.muted_badge if muted else theme.unread_badge,
 		theme.dim if muted else theme.badge_text,
-		0,
+		taken,
 	)
 }
 

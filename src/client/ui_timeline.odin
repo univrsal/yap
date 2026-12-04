@@ -197,6 +197,14 @@ UI_Timeline :: struct {
 	// `unread_from` (which may be 0: all of them).
 	unread_line:  bool,
 	unread_from:  proto.Msg_Id,
+	// The line stays where it is until it has been seen: it was in view at
+	// the end, or the end was gone back to after scrolling away from it
+	// (timeline_reading). Until then, messages that come in while the
+	// conversation isn't being read (scrolled up to read the ones under the
+	// line, say) don't move it down to them.
+	line_seen:    bool,
+	line_in_view: bool, // the line is on screen in this frame, or below it
+	left_end:     bool, // scrolled up since the conversation was last read
 	// Whether the window reaches the conversation's first message in this
 	// frame, so that the line can go above the first message shown.
 	at_start:     bool,
@@ -359,9 +367,11 @@ timeline :: proc(ui: ^UI, st: ^UI_Timeline, key: conn.Timeline_Key, readonly := 
 	if st.key == key && st.idle && key.root == 0 {
 		// Looked at again after not being read: what came in meanwhile is
 		// new, and is still unread in this frame (timeline_reading marks it
-		// read after the drawing).
-		if unread, read, _ := conn.viewed_unread(v); unread > 0 {
-			st.unread_line, st.unread_from = true, read
+		// read after the drawing). A line that hasn't been seen yet stays
+		// where it is.
+		unread, read, _ := conn.viewed_unread(v)
+		if unread > 0 && (!st.unread_line || st.line_seen) {
+			st.unread_line, st.unread_from, st.line_seen = true, read, false
 		}
 	}
 	st.shown = true
@@ -443,6 +453,7 @@ timeline :: proc(ui: ^UI, st: ^UI_Timeline, key: conn.Timeline_Key, readonly := 
 	// Where to be: at the end, or where the anchor is, moved by however much
 	// the wheel or the scrollbar moved it since.
 	moved := cnt.scroll.y - st.scroll
+	moved += timeline_keys(ui, st, view_h)
 	if st.seek_mention && tl != nil && !tl.loading && n > 0 {
 		st.seek_mention = false
 		for m in msgs {
@@ -633,6 +644,26 @@ timeline :: proc(ui: ^UI, st: ^UI_Timeline, key: conn.Timeline_Key, readonly := 
 	if up || (st.follow && tl != nil && !tl.loading) {
 		st.to_end = false // scrolled away from the end, or already there (with its messages loaded)
 	}
+	if up {
+		st.left_end = true
+	}
+	// Whether the "new messages" line is on screen or below it (for
+	// timeline_reading): where the message under it starts, at or below
+	// the top of the view.
+	st.line_in_view = false
+	if st.unread_line {
+		from := st.unread_from
+		for i in first ..< last {
+			after := st.at_start
+			if i > 0 {
+				after = msgs[i - 1].id <= from
+			}
+			if msgs[i].id > from && after {
+				st.line_in_view = tops[i] >= cnt.scroll.y
+				break
+			}
+		}
+	}
 	// Looking at older messages: new ones are not to push them out.
 	held := !st.follow && !st.to_end
 	if held != st.held && ui.session != nil {
@@ -710,11 +741,49 @@ back_to_end_button :: proc(
 		ui.hint, ui.hint_of = "Jump to the newest messages", r
 	}
 	if ctx.mouse_pressed_bits == {.LEFT} && ctx.focus_id == id {
-		st.to_end = true
-		if ui.session != nil {
-			conn.push_command(&ui.session.client.commands, conn.To_End_Command{key = st.key})
-		}
+		go_to_end(ui, st)
 	}
+}
+
+// go_to_end goes to the newest messages of the timeline, which may have to
+// be asked for first.
+@(private = "file")
+go_to_end :: proc(ui: ^UI, st: ^UI_Timeline) {
+	st.to_end = true
+	if ui.session != nil {
+		conn.push_command(&ui.session.client.commands, conn.To_End_Command{key = st.key})
+	}
+}
+
+// timeline_keys takes the keys that move around a timeline, if they are for
+// this one, and returns how far they scroll it: Page Up and Page Down a
+// screen (less a little, to keep some of it in sight), and End goes to the
+// newest messages. They are for the timeline whose composer has the focus, or
+// for the conversation's when no text box has it. End stays the caret's in a
+// composer that has something written in it. `view_h` is the panel's height.
+@(private = "file")
+timeline_keys :: proc(ui: ^UI, st: ^UI_Timeline, view_h: i32) -> (moved: i32) {
+	ctx := &ui.ctx
+	if ui.keys & {.Page_Up, .Page_Down, .End} == {} {
+		return 0
+	}
+	c := composer_of(ui, st.slot)
+	typing := ctx.focus_id != 0 && u64(ctx.focus_id) == ctx.textbox_state.id
+	mine := c.area.had_focus && typing
+	if !mine && (typing || st.slot != 0) {
+		return 0
+	}
+	page := max(view_h - 2 * usual_row_height(ctx), view_h / 2, 1)
+	if key_take(ui, .Page_Up) {
+		moved -= page
+	}
+	if key_take(ui, .Page_Down) {
+		moved += page
+	}
+	if (!mine || c.len^ == 0) && key_take(ui, .End) {
+		go_to_end(ui, st)
+	}
+	return moved
 }
 
 // spacer stands in for `height` of messages that are not laid out: a row that
@@ -1756,6 +1825,15 @@ timeline_reading :: proc(ui: ^UI, focused: bool) {
 		reading = st.key.conv
 	}
 	st.idle = reading == 0
+	// The "new messages" line has been seen once it is in view while the
+	// conversation is read, or the end is gone back to after scrolling away
+	// from it. Only then may the next messages that come in move it.
+	if reading != 0 {
+		if st.left_end || st.line_in_view {
+			st.line_seen = true
+		}
+		st.left_end = false
+	}
 	st.open = st.key.conv if st.shown else 0
 	st.open_to = rawptr(ui.session)
 	st.shown = false

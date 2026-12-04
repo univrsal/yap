@@ -674,10 +674,18 @@ key_callback :: proc "c" (window: glfw.WindowHandle, key_code, scancode, action,
 		k = .LEFT
 	case glfw.KEY_RIGHT:
 		k = .RIGHT
+	case glfw.KEY_PAGE_UP, glfw.KEY_PAGE_DOWN:
+		if action == glfw.PRESS || action == glfw.REPEAT {
+			key_press(.Page_Up if key == glfw.KEY_PAGE_UP else .Page_Down)
+		}
+		return
 	case glfw.KEY_HOME:
 		k = .HOME
 	case glfw.KEY_END:
 		k = .END
+		if action == glfw.PRESS || action == glfw.REPEAT {
+			key_press(.End)
+		}
 	case glfw.KEY_A:
 		k = .A
 	case glfw.KEY_X:

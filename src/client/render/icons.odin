@@ -62,6 +62,8 @@ Icon :: enum {
 	// Kinds of channel, in front of their names in the channel list.
 	Channel, // a '#': a channel with only text (Text_Only)
 	Voice_Channel, // a '#' with a speaker at its foot: a channel with a voice room
+	Lock, // a padlock: a private channel, at the end of its row
+	Star, // a five-pointed star: a default channel, at the end of its row
 	// Moderating someone, in the user menu (ui_users.odin).
 	Ban, // a ring with a line across it: ban someone
 	Crown, // a crown: make someone a channel's admin
@@ -294,6 +296,10 @@ icon_distance :: proc(icon: Icon, p: Point) -> f32 {
 		return hash(p, {0.5, 0.5}, 1)
 	case .Voice_Channel:
 		return hash_with_speaker(p)
+	case .Lock:
+		return padlock(p)
+	case .Star:
+		return star(p)
 	case .Ban:
 		return no_entry(p)
 	case .Crown:
@@ -378,6 +384,45 @@ hash_with_speaker :: proc(p: Point) -> f32 {
 	sound := nearer(speaker(q), arc(q, {0.44, 0.5}, 0.3, 0.13, .Right, 0.58)) * SPEAKER
 	d := cut(hash(p, {0.39, 0.39}, HASH), sound - GAP)
 	return nearer(d, sound)
+}
+
+// padlock is a solid body with a keyhole cut out of it, under a shackle: the
+// top half of a ring whose legs come down into the body.
+@(private = "file")
+padlock :: proc(p: Point) -> f32 {
+	STROKE :: 0.1
+	TOP :: 0.4 // where the shackle's bend ends and its legs start
+	RADIUS :: 0.2
+	d := arc(p, {0.5, TOP}, RADIUS, STROKE, .Top, TOP)
+	d = nearer(d, capsule(p, {0.5 - RADIUS, TOP}, {0.5 - RADIUS, 0.54}, STROKE))
+	d = nearer(d, capsule(p, {0.5 + RADIUS, TOP}, {0.5 + RADIUS, 0.54}, STROKE))
+	d = nearer(d, rounded_box(p, {0.5, 0.68}, {0.31, 0.2}, 0.05))
+	keyhole := nearer(disc(p, {0.5, 0.64}, 0.065), capsule(p, {0.5, 0.64}, {0.5, 0.76}, 0.06))
+	return cut(d, keyhole)
+}
+
+// star is a solid five-pointed star standing on two of its points, with its
+// corners slightly rounded. Each point is folded onto the top one by
+// mirroring across the star's axes, so only that point's edge is measured.
+@(private = "file")
+star :: proc(p: Point) -> f32 {
+	RADIUS :: 0.4 // from the middle to a point, before rounding
+	INNER :: 0.45 // how far in the points' inner corners are, as a share of RADIUS
+	ROUND :: 0.03
+	// Points 72 degrees apart: the cosine and sine of 36 degrees.
+	K1 :: Point{0.809016994, -0.587785252}
+	K2 :: Point{-K1.x, K1.y}
+	// Centered a little low, since a star's mass is above its middle, and
+	// with y pointing up as the folding expects.
+	q := Point{abs(p.x - 0.5), 0.53 - p.y}
+	q -= 2 * max(dot(K1, q), 0) * K1
+	q -= 2 * max(dot(K2, q), 0) * K2
+	q.x = abs(q.x)
+	q.y -= RADIUS
+	ba := INNER * Point{-K1.y, K1.x} - {0, 1}
+	h := clamp(dot(q, ba) / dot(ba, ba), 0, RADIUS)
+	side := q.y * ba.x - q.x * ba.y
+	return length(q - ba * h) * (1 if side > 0 else -1) - ROUND
 }
 
 // no_entry is a ring with a line across it from top left to bottom right.
@@ -528,6 +573,8 @@ window_control :: proc(icon: Icon, p: Point, side: f32) -> (d: f32, ok: bool) {
 	     .Next,
 	     .Channel,
 	     .Voice_Channel,
+	     .Lock,
+	     .Star,
 	     .Ban,
 	     .Crown,
 	     .Crown_Off,

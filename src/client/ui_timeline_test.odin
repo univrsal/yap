@@ -223,3 +223,90 @@ test_timeline_minimize_keeps_place :: proc(t: ^testing.T) {
 	testing.expect_value(t, tt.st.anchor, anchor)
 	testing.expect_value(t, tt.cnt.scroll.y, place)
 }
+
+// A frame of the conversation's own timeline (ui.timeline, which
+// timeline_reading follows), in a window that has the focus.
+@(private = "file")
+reading_frame :: proc(tt: ^Timeline_Test) {
+	ctx := &tt.ui.ctx
+	mu.begin(ctx)
+	if mu.begin_window(ctx, "w", {0, 0, 400, 300}, {.NO_TITLE, .NO_RESIZE, .NO_CLOSE}) {
+		mu.layout_row(ctx, {-1}, -1)
+		timeline(tt.ui, &tt.ui.timeline, tt.key)
+		tt.cnt = mu.get_container(ctx, "timeline") // TIMELINE_PANEL
+		mu.end_window(ctx)
+	}
+	mu.end(ctx)
+	timeline_reading(tt.ui, true)
+}
+
+// While scrolled up to read the messages under the "new messages" line, the
+// next one that comes in doesn't move the line down to it. Once the end has
+// been gone back to, the line has been seen, and the next message that comes
+// in while scrolled up gets it.
+@(test)
+test_timeline_new_line_stays_until_seen :: proc(t: ^testing.T) {
+	tt := timeline_test_start(60)
+	defer timeline_test_end(tt)
+	defer timeline_destroy(&tt.ui.timeline)
+	v := tt.ui.view
+	v.viewing = tt.key.conv
+	append(&v.channels, conn.View_Channel{id = tt.key.conv, unread = 30, read = 30})
+	defer delete(v.channels)
+	ch := &v.channels[0]
+	st := &tt.ui.timeline
+
+	// Opened at the end, with the line above the 31st message, out of sight.
+	for _ in 0 ..< 3 {
+		reading_frame(tt)
+	}
+	testing.expect(t, st.unread_line && st.unread_from == 30)
+	ch.unread, ch.read = 0, 60 // the network marks them read
+
+	// Scrolled up, and a message comes in.
+	tt.cnt.scroll.y -= 400
+	for _ in 0 ..< 3 {
+		reading_frame(tt)
+	}
+	testing.expect(t, !st.follow)
+	timeline_test_add(tt, 61)
+	ch.unread, ch.read = 1, 60
+	for _ in 0 ..< 3 {
+		reading_frame(tt)
+	}
+	testing.expect_value(t, st.unread_from, 30)
+
+	// Back at the end, the line has been seen.
+	tt.cnt.scroll.y += 100_000
+	for _ in 0 ..< 3 {
+		reading_frame(tt)
+	}
+	testing.expect(t, st.follow && st.line_seen)
+	ch.unread, ch.read = 0, 61
+
+	// Scrolled up again: the next message gets the line.
+	tt.cnt.scroll.y -= 400
+	for _ in 0 ..< 3 {
+		reading_frame(tt)
+	}
+	timeline_test_add(tt, 62)
+	ch.unread, ch.read = 1, 61
+	reading_frame(tt)
+	testing.expect_value(t, st.unread_from, 61)
+}
+
+// timeline_test_add adds message `id` at the end of the timeline.
+@(private = "file")
+timeline_test_add :: proc(tt: ^Timeline_Test, id: int) {
+	tl := &tt.ui.view.timelines[tt.key]
+	append(
+		&tl.messages,
+		conn.View_Message {
+			id     = proto.Msg_Id(id),
+			sender = 1,
+			time   = proto.Unix_Ms(id * 600_000),
+			kind   = .Text,
+			text   = "hello there",
+		},
+	)
+}
