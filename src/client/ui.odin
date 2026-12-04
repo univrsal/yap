@@ -34,6 +34,7 @@ UI_Options :: struct {
 	channel:       string, // joined on connect
 	logs:          ^conn.Log_Lines,
 	settings_path: string,
+	profile:       Profile_Options, // timing the frames (ui_profile.odin)
 }
 
 // The connection and the thread (or the frame loop) that runs it. See
@@ -388,6 +389,8 @@ UI :: struct {
 	// comes back. Quitting is the only thing that works while it is hidden.
 	hidden:              bool,
 	quitting:            bool,
+	// Timing the frames, with -profile or -bench (ui_profile.odin).
+	profile:             Profile,
 	// The desktop has just minimized the window (see iconify_callback).
 	minimized:           bool,
 	// Used where the buffer swap doesn't wait for the display (see window_open):

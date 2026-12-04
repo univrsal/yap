@@ -7,6 +7,7 @@ import win32 "core:sys/windows"
 import "vendor:directx/d3d11"
 import "vendor:directx/dxgi"
 import mu "vendor:microui"
+import "core:time"
 
 // The renderer's Direct3D 11 backend, used on Windows. It does the same as
 // the OpenGL backend (gpu_gl.odin) but uses much less memory. An OpenGL
@@ -36,6 +37,24 @@ Gpu :: struct {
 	interval:      u32, // displays refreshes a present waits for
 	drawn:         bool, // this frame has anything to present
 	lost:          bool, // the device went away (see device_error)
+	// Measuring how long the GPU takes for a frame (gpu_timing), with
+	// timestamp queries that are read back a few frames later.
+	timing:        bool,
+	timers:        [GPU_TIMERS]Gpu_Timer,
+	timer_next:    int, // the timer the next frame uses
+	timer_open:    bool, // this frame started timers[timer_next]
+	gpu_time:      time.Duration, // the last frame that was read back
+	gpu_time_new:  bool, // gpu_time hasn't been returned by gpu_frame_time yet
+}
+
+// How many frames can be in flight before their GPU times are read back.
+@(private = "file")
+GPU_TIMERS :: 6
+
+@(private = "file")
+Gpu_Timer :: struct {
+	disjoint, start, end: ^d3d11.IQuery,
+	pending:              bool, // ended, but not read back yet
 }
 
 // What Gpu_Texture points at.
@@ -398,6 +417,11 @@ compile_shader :: proc(
 }
 
 gpu_destroy :: proc(g: ^Gpu) {
+	for &t in g.timers {
+		release(&t.disjoint)
+		release(&t.start)
+		release(&t.end)
+	}
 	release(&g.rasterizer)
 	release(&g.blend)
 	for &s in g.sampler {
@@ -478,7 +502,94 @@ gpu_begin :: proc(g: ^Gpu, fb_w, fb_h: i32, view_w, view_h: f32, clear: mu.Color
 	g.ctx->VSSetShader(g.vs, nil, 0)
 	g.ctx->VSSetConstantBuffers(0, 1, &g.constants)
 	gpu_clip(g, 0, 0, fb_w, fb_h)
+	timer_start(g)
 	return true
+}
+
+// gpu_timing turns measuring the GPU's time per frame on or off
+// (gpu_frame_time).
+gpu_timing :: proc(g: ^Gpu, on: bool) {
+	g.timing = on
+}
+
+// gpu_frame_time returns how long the GPU took for the most recent frame
+// whose time has come back since the last call, which is a few frames behind.
+// ok is false if none has.
+gpu_frame_time :: proc(g: ^Gpu) -> (d: time.Duration, ok: bool) {
+	d, ok = g.gpu_time, g.gpu_time_new
+	g.gpu_time_new = false
+	return
+}
+
+// timer_start starts timing the frame on the GPU, if that is on and a timer is
+// free.
+@(private = "file")
+timer_start :: proc(g: ^Gpu) {
+	g.timer_open = false
+	if !g.timing {
+		return
+	}
+	t := &g.timers[g.timer_next]
+	if t.pending {
+		return // the GPU is this far behind; skip timing this frame
+	}
+	if t.disjoint == nil {
+		desc := d3d11.QUERY_DESC {
+			Query = .TIMESTAMP_DISJOINT,
+		}
+		if failed(g.device->CreateQuery(&desc, &t.disjoint)) {
+			return
+		}
+		desc.Query = .TIMESTAMP
+		if failed(g.device->CreateQuery(&desc, &t.start)) ||
+		   failed(g.device->CreateQuery(&desc, &t.end)) {
+			release(&t.disjoint)
+			release(&t.start)
+			release(&t.end)
+			return
+		}
+	}
+	g.ctx->Begin(t.disjoint)
+	g.ctx->End(t.start)
+	g.timer_open = true
+}
+
+// timer_end ends the frame's timer and reads back those that the GPU has
+// finished.
+@(private = "file")
+timer_end :: proc(g: ^Gpu) {
+	if g.timer_open {
+		t := &g.timers[g.timer_next]
+		g.ctx->End(t.end)
+		g.ctx->End(t.disjoint)
+		t.pending = true
+		g.timer_next = (g.timer_next + 1) % GPU_TIMERS
+		g.timer_open = false
+	}
+	// Oldest first, so gpu_time ends up the most recent.
+	for i in 0 ..< GPU_TIMERS {
+		t := &g.timers[(g.timer_next + i) % GPU_TIMERS]
+		if !t.pending {
+			continue
+		}
+		dj: d3d11.QUERY_DATA_TIMESTAMP_DISJOINT
+		flags := transmute(u32)d3d11.ASYNC_GETDATA_FLAGS{.DONOTFLUSH}
+		if g.ctx->GetData(t.disjoint, &dj, size_of(dj), flags) != 0 {
+			continue // not done yet (S_FALSE)
+		}
+		start, end: u64
+		ok := g.ctx->GetData(t.start, &start, size_of(start), flags) == 0
+		ok &&= g.ctx->GetData(t.end, &end, size_of(end), flags) == 0
+		if !ok {
+			continue
+		}
+		t.pending = false
+		if dj.Disjoint || dj.Frequency == 0 || end < start {
+			continue
+		}
+		g.gpu_time = time.Duration(f64(end - start) * 1e9 / f64(dj.Frequency))
+		g.gpu_time_new = true
+	}
 }
 
 // resize makes the back buffer fb_w x fb_h, which is required for drawing to
@@ -512,6 +623,7 @@ gpu_present :: proc(g: ^Gpu) {
 	if !g.drawn {
 		return
 	}
+	timer_end(g)
 	// Occluded (DXGI_STATUS_OCCLUDED) is not a failure. It only means the
 	// window is out of sight.
 	if hr := g.swap_chain->Present(g.interval, {}); failed(hr) {

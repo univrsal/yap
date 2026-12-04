@@ -2,6 +2,7 @@ package render
 
 import glfw "client:wglfw"
 import "core:math"
+import "core:time"
 import "core:unicode/utf8"
 import mu "vendor:microui"
 
@@ -428,6 +429,8 @@ Renderer :: struct {
 	// (origin_at).
 	origin:           [2]i32,
 	snapped:          [2]f32,
+	// What the last frame took (stats.odin), for profiling.
+	stats:            Frame_Stats,
 }
 
 // The fonts that microui measures text with (its callbacks take no user
@@ -679,6 +682,7 @@ render :: proc(r: ^Renderer, ctx: ^mu.Context, fb_w, fb_h: i32, scale: f32, clea
 	// size by less than a logical pixel at the right and bottom edges.
 	view_w, view_h := f32(fb_w) / scale, f32(fb_h) / scale
 	r.scale = scale
+	r.stats = {cmd_bytes = int(ctx.command_list.idx)}
 	shaping_frame(&r.system.shaping)
 	if !gpu_begin(&r.gpu, fb_w, fb_h, view_w, view_h, clear) {
 		return // minimized, or the device is lost
@@ -754,6 +758,7 @@ render :: proc(r: ^Renderer, ctx: ^mu.Context, fb_w, fb_h: i32, scale: f32, clea
 		}
 		switch c in variant {
 		case ^mu.Command_Text:
+			r.stats.cmd_text += 1
 			slot := slot_of(&r.fonts, c.font)
 			kind := Font_Kind(uintptr(c.font) & 0xf)
 			if lazy_font(kind) && slot.font.scale != scale * slot.font.zoom {
@@ -816,12 +821,14 @@ render :: proc(r: ^Renderer, ctx: ^mu.Context, fb_w, fb_h: i32, scale: f32, clea
 				style,
 			)
 		case ^mu.Command_Rect:
+			r.stats.cmd_rect += 1
 			w := rect_white(r)
 			rect := local(r, c.rect)
 			x0, x1 := snap_span(rect.x, rect.w, r.scale)
 			y0, y1 := snap_span(rect.y, rect.h, r.scale)
 			push_quad(r, {x0, y0, x1, y1}, {w.x, w.y, w.x, w.y}, c.color)
 		case ^mu.Command_Icon:
+			r.stats.cmd_icon += 1
 			rect := local(r, c.rect)
 			if c.id == BORDER_ICON {
 				push_border(r, rect, c.color)
@@ -871,13 +878,14 @@ render :: proc(r: ^Renderer, ctx: ^mu.Context, fb_w, fb_h: i32, scale: f32, clea
 				c.color,
 			)
 		case ^mu.Command_Clip:
-			flush(r)
+			r.stats.cmd_clip += 1
+			flush(r, .Clip)
 			set_clip(r, local(r, c.rect))
 		case ^mu.Command_Jump:
 			unreachable()
 		}
 	}
-	flush(r)
+	flush(r, .End)
 	gpu_end(&r.gpu)
 }
 
@@ -1225,6 +1233,7 @@ push_rounded :: proc(
 face_ready :: proc(r: ^Renderer, slot: ^Font_Slot, face: Font_Style) {
 	fc := &slot.font.faces[face]
 	if font_build_atlas(&slot.font, face) || (slot.textures[face] == 0 && fc.pixels != nil) {
+		r.stats.atlas_uploads += 1
 		gpu_texture_delete(&r.gpu, &slot.textures[face])
 		slot.textures[face] = gpu_texture_make(&r.gpu, .Alpha, fc.width, fc.height, fc.pixels)
 	}
@@ -1239,6 +1248,7 @@ upload_atlas :: proc(r: ^Renderer, a: ^Glyph_Atlas, texture: ^Gpu_Texture) {
 	if a.dirty_y1 <= a.dirty_y0 {
 		return
 	}
+	r.stats.atlas_uploads += 1
 	kind: Texture_Kind = .Rgba if a.rgba else .Alpha
 	if texture^ == 0 {
 		texture^ = gpu_texture_make(&r.gpu, kind, a.side, a.side, a.pixels)
@@ -1292,7 +1302,7 @@ rect_white :: proc(r: ^Renderer) -> [2]f32 {
 @(private = "file")
 use_texture :: proc(r: ^Renderer, tex: Gpu_Texture, rgba := false) {
 	if r.bound != tex || r.rgba != rgba {
-		flush(r)
+		flush(r, .Texture)
 		r.bound, r.rgba = tex, rgba
 	}
 }
@@ -1360,7 +1370,7 @@ draw_ui_icon :: proc(r: ^Renderer, icon: Icon, rect: mu.Rect, color: mu.Color) {
 @(private = "file")
 push_quad :: proc(r: ^Renderer, dst, uv: [4]f32, color: mu.Color) {
 	if r.quads == MAX_QUADS {
-		flush(r)
+		flush(r, .Full)
 	}
 	c := [4]u8{color.r, color.g, color.b, color.a}
 	// Convert from the root container's coordinates back to the screen
@@ -1376,11 +1386,16 @@ push_quad :: proc(r: ^Renderer, dst, uv: [4]f32, color: mu.Color) {
 }
 
 @(private = "file")
-flush :: proc(r: ^Renderer) {
+flush :: proc(r: ^Renderer, why: Flush_Reason) {
 	if r.quads == 0 {
 		return
 	}
+	r.stats.quads += r.quads
+	r.stats.draws += 1
+	r.stats.flushes[why] += 1
+	start := time.tick_now()
 	gpu_draw(&r.gpu, r.vertices[:r.quads * 4], r.bound, .Rgba if r.rgba else .Alpha)
+	r.stats.submit += time.tick_since(start)
 	r.quads = 0
 }
 

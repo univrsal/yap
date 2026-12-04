@@ -2,6 +2,7 @@
 #+build !darwin
 package render
 
+import "core:time"
 import "client:platform"
 import gl "client:wgl"
 import glfw "client:wglfw"
@@ -321,4 +322,14 @@ gpu_texture_delete :: proc(g: ^Gpu, tex: ^Gpu_Texture) {
 		gl.DeleteTextures(1, &name)
 	}
 	tex^ = 0
+}
+
+// gpu_timing would turn measuring the GPU's time per frame on; this backend
+// doesn't measure it (see gpu_d3d11.odin).
+gpu_timing :: proc(g: ^Gpu, on: bool) {}
+
+// gpu_frame_time returns the GPU's time for a recent frame, which this backend
+// doesn't measure.
+gpu_frame_time :: proc(g: ^Gpu) -> (d: time.Duration, ok: bool) {
+	return
 }

@@ -92,6 +92,7 @@ ui_startup :: proc(ui: ^UI, opts: UI_Options) -> bool {
 	ui.input_scale = 1
 
 	ui.action = .Start
+	profile_init(ui, opts.profile)
 	return true
 }
 
@@ -166,7 +167,11 @@ ui_frame :: proc(ui: ^UI) -> bool {
 		// Scripts have timers, which nothing else wakes the loop for.
 		wait = min(wait, SCRIPT_TICK)
 	}
+	if profile_continuous(ui) {
+		wait = 0.0001 // a bench draws frames back to back (ui_profile.odin)
+	}
 	glfw.WaitEventsTimeout(wait)
+	profile_tick(ui)
 
 	// Without threads nobody else can run the connection, so it
 	// gets its turn here, between frames (see net_thread).
@@ -233,6 +238,8 @@ draw_frame :: proc(ui: ^UI) {
 	}
 	ui.drawing = true
 	defer ui.drawing = false
+	times: Profile_Times
+	times.start = time.tick_now()
 	if render.gpu_lost(&ui.renderer.gpu) {
 		reset_gpu(ui)
 	}
@@ -282,11 +289,14 @@ draw_frame :: proc(ui: ^UI) {
 	theme_update(ui) // the palette for this frame (theme.odin)
 	style_apply(ui, i32(m.logical_w))
 	scroll_step(ui)
+	profile_inject(ui)
+	times.layout = time.tick_now()
 	mu.begin(&ui.ctx)
 	ui.meter_shown = false // until gate_settings draws it again (it sets this when it draws the meter)
 	layout(ui, i32(m.logical_w), i32(m.logical_h))
 	nav_frame(ui)
 	mu.end(&ui.ctx)
+	times.post = time.tick_now()
 	clock_redraws(ui)
 	settle(ui)
 	when platform.WEB {
@@ -314,8 +324,12 @@ draw_frame :: proc(ui: ^UI) {
 	// The window's buttons keep their size at 100%. Only the display's
 	// density scales them, not the UI's zoom.
 	ui.renderer.control_scale = m.scale / settings.ui_scale_factor(&ui.settings)
+	times.render = time.tick_now()
 	render.render(&ui.renderer, &ui.ctx, m.fb_w, m.fb_h, m.scale, theme.background)
+	times.present = time.tick_now()
 	render.gpu_present(&ui.renderer.gpu)
+	times.end = time.tick_now()
+	profile_frame(ui, times)
 	// A camera turned off in this frame no longer has its preview drawn.
 	video.frame_done()
 }
@@ -441,6 +455,7 @@ ui_shutdown :: proc(ui: ^UI) {
 	ui_video_destroy(ui)
 	app_audio_destroy(ui)
 	ui_memory_destroy(ui)
+	profile_destroy(ui)
 	delete(ui.text_boxes)
 	ui_nav_destroy(ui)
 	ui_history_destroy(ui)
