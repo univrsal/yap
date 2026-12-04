@@ -1,6 +1,8 @@
 package client
 
 import "core:fmt"
+import "core:hash"
+import "core:mem"
 import "core:slice"
 import "core:unicode"
 import "core:unicode/utf8"
@@ -10,6 +12,7 @@ import "client:platform"
 import "client:render"
 import "client:richtext"
 import "common:proto"
+import "client:prof"
 
 // A message's text as the timeline draws it: its markdown is parsed
 // (richtext.markdown_parse) and laid out in lines.
@@ -290,9 +293,120 @@ rich_wrap :: proc(
 	return
 }
 
+// A text's lines as rich_layout laid them out, kept to be used again while
+// what they depend on (the key) stays the same. The timeline keeps one for
+// each piece of a message's text (UI_Timeline.wrapped).
+Wrapped :: struct {
+	key:   Wrap_Key,
+	lines: [dynamic]Rich_Line, // context.allocator
+}
+
+// Everything that a text's lines depend on: the width, the text with what is
+// in it (rich_hash), and how text measures (render.measure_generation).
+Wrap_Key :: struct {
+	width:      i32,
+	text:       u64,
+	generation: int,
+}
+
+// wrapped_delete frees what a cache entry holds.
+wrapped_delete :: proc(w: ^Wrapped) {
+	delete(w.lines)
+	w^ = {}
+}
+
+// rich_hash is a hash of everything about the text that its layout depends
+// on: its text, runs, lines, tables and the things in it, and the font it is
+// measured in. Positions only: the slices are in the temp allocator and move
+// from frame to frame.
+@(private = "file")
+rich_hash :: proc(ctx: ^mu.Context, r: ^Rich) -> u64 {
+	mix :: #force_inline proc(h: u64, v: int) -> u64 {
+		v := u64(v)
+		return hash.fnv64a(mem.ptr_to_bytes(&v), h)
+	}
+	h := hash.fnv64a(transmute([]byte)r.text)
+	h = mix(h, int(uintptr(ctx.style.font)))
+	h = mix(h, len(r.runs))
+	for run in r.runs {
+		h = mix(mix(mix(h, run.start), run.end), int(transmute(u8)run.styles))
+	}
+	h = mix(h, len(r.lines))
+	for l in r.lines {
+		h = mix(mix(mix(h, l.start), l.end), int(l.kind))
+		h = mix(mix(mix(mix(h, l.quote), l.marker), l.level), l.table)
+		h = mix(h, len(l.cells))
+		for c in l.cells {
+			h = mix(mix(h, c.start), c.end)
+		}
+	}
+	h = mix(h, len(r.tables))
+	for t in r.tables {
+		h = mix(h, len(t.align))
+		for a in t.align {
+			h = mix(h, int(a))
+		}
+	}
+	h = mix(h, len(r.atoms))
+	for a in r.atoms {
+		h = mix(mix(mix(h, a.start), a.end), 1 if a.url else 0)
+	}
+	h = mix(h, len(r.links))
+	for l in r.links {
+		h = mix(mix(h, l.start), l.end)
+	}
+	h = mix(h, len(r.mentions))
+	for m in r.mentions {
+		h = mix(mix(mix(h, m.start), m.end), 1 if m.me else 0)
+	}
+	h = mix(h, len(r.emoji))
+	for e in r.emoji {
+		h = mix(mix(mix(mix(h, e.start), e.end), e.index), e.span)
+	}
+	h = mix(h, len(r.msg_links))
+	for l in r.msg_links {
+		h = mix(mix(h, l.start), l.end)
+	}
+	h = mix(h, len(r.web))
+	for l in r.web {
+		h = mix(mix(h, l.start), l.end)
+	}
+	return h
+}
+
 // rich_layout lays the text out in lines `width` wide. It uses the temp
-// allocator.
-rich_layout :: proc(ctx: ^mu.Context, r: ^Rich, width: i32) -> []Rich_Line {
+// allocator, except with a `cache`: then the lines are the cache's, kept from
+// an earlier call while the text, the width and the `generation`
+// (render.measure_generation) are the same, and laid out afresh into it
+// otherwise. They are only good until the next call with the same cache.
+rich_layout :: proc(
+	ctx: ^mu.Context,
+	r: ^Rich,
+	width: i32,
+	cache: ^Wrapped = nil,
+	generation := 0,
+) -> []Rich_Line {
+	if cache == nil {
+		return rich_layout_lines(ctx, r, width)
+	}
+	prof.zone("rich_layout")
+	key := Wrap_Key{width, rich_hash(ctx, r), generation}
+	if cache.key == key && cache.lines != nil {
+		return cache.lines[:]
+	}
+	prof.zone("rich_layout.miss")
+	lines := rich_layout_lines(ctx, r, width)
+	clear(&cache.lines)
+	if cache.lines == nil {
+		cache.lines = make([dynamic]Rich_Line, 0, max(len(lines), 1))
+	}
+	append(&cache.lines, ..lines)
+	cache.key = key
+	return cache.lines[:]
+}
+
+@(private = "file")
+rich_layout_lines :: proc(ctx: ^mu.Context, r: ^Rich, width: i32) -> []Rich_Line {
 	out := make([dynamic]Rich_Line, context.temp_allocator)
 	for li := 0; li < len(r.lines); {
 		l := r.lines[li]
@@ -467,10 +581,17 @@ rich_layout_table :: proc(
 	return last + 1
 }
 
-// rich_height is how tall the text is at `width`.
-rich_height :: proc(ctx: ^mu.Context, r: ^Rich, width: i32) -> i32 {
+// rich_height is how tall the text is at `width`. With a `cache`, its lines
+// are kept for drawing it (rich_layout).
+rich_height :: proc(
+	ctx: ^mu.Context,
+	r: ^Rich,
+	width: i32,
+	cache: ^Wrapped = nil,
+	generation := 0,
+) -> i32 {
 	h: i32
-	for vl in rich_layout(ctx, r, width) {
+	for vl in rich_layout(ctx, r, width, cache, generation) {
 		if !vl.same_row {
 			h += vl.h
 		}
@@ -488,13 +609,15 @@ rich_link_id :: proc(item: i64, start: int) -> uintptr {
 
 // rich_text draws the text in the current layout, one row per line, which can
 // be selected as `item`, in `color` except for parts that are coloured
-// otherwise.
-rich_text :: proc(ui: ^UI, r: ^Rich, color: mu.Color, item: i64) {
+// otherwise. With a `cache`, its lines are kept from the last time it was
+// laid out at this width (rich_layout).
+rich_text :: proc(ui: ^UI, r: ^Rich, color: mu.Color, item: i64, cache: ^Wrapped = nil) {
+	prof.zone("rich_text")
 	ctx := &ui.ctx
 	select_item(ui, item, r.text)
 	width := mu.get_layout(ctx).body.w
 	row: mu.Rect
-	for vl in rich_layout(ctx, r, width) {
+	for vl in rich_layout(ctx, r, width, cache, render.measure_generation(&ui.renderer)) {
 		if !vl.same_row {
 			mu.layout_row(ctx, {-1}, vl.h)
 			row = mu.layout_next(ctx)

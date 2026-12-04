@@ -34,6 +34,11 @@ Options :: struct {
 	known_servers:      string `usage:"Trusted server keys, filled in on first connect (default <config dir>/yap/known_servers)."`,
 	log_level:          common.Log_Level `usage:"Lowest level to log: debug, info, warn, error (default info)."`,
 	log_file:           string `usage:"Also append the log to this file."`,
+	profile:            bool `usage:"Time the drawing of frames and log a summary every 2 seconds (docs/design/render-perf.md)."`,
+	bench:              f64 `usage:"Draw frames back to back for this many seconds, log how long they took, and quit."`,
+	bench_warmup:       f64 `usage:"With -bench: seconds to wait first, to connect and load (default 8)."`,
+	bench_scenario:     Bench_Scenario `usage:"With -bench: what changes between frames: Static, Scroll or Hover (default Static)."`,
+	bench_out:          string `usage:"With -bench: also write the summary to this file, as JSON."`,
 }
 
 main :: proc() {
@@ -127,6 +132,13 @@ main :: proc() {
 			channel = opt.channel,
 			logs = &logs,
 			settings_path = platform.default_config_path("settings.json"),
+			profile = {
+				on = opt.profile,
+				bench = opt.bench,
+				warmup = opt.bench_warmup if opt.bench_warmup > 0 else 8,
+				scenario = opt.bench_scenario,
+				out = opt.bench_out,
+			},
 		},
 	)
 	if !ui_ok {

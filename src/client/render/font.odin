@@ -5,6 +5,7 @@ import "common:proto"
 import "core:math"
 import "core:slice"
 import "core:unicode/utf8"
+import "client:prof"
 
 // The UI font is Roboto (embedded with #load), rasterized with stb_truetype.
 // Every character the font has is used, which includes its Latin, Greek and
@@ -356,6 +357,7 @@ find_glyph :: proc(
 // Text that needs shaping (shape_native.odin) is measured shaped, in visual
 // order, the way it is drawn.
 font_text_width :: proc(f: ^Font, text: string, style := Font_Style.Regular) -> f32 {
+	prof.zone("font_text_width")
 	if needs_shaping(f, text) {
 		return shaped_text(f, style, text).width * f.zoom
 	}

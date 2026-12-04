@@ -1,5 +1,6 @@
 package client
 
+import "client:prof"
 import "base:intrinsics"
 import "client:audio"
 import "client:conn"
@@ -34,6 +35,7 @@ UI_Options :: struct {
 	channel:       string, // joined on connect
 	logs:          ^conn.Log_Lines,
 	settings_path: string,
+	profile:       Profile_Options, // timing the frames (ui_profile.odin)
 }
 
 // The connection and the thread (or the frame loop) that runs it. See
@@ -388,6 +390,8 @@ UI :: struct {
 	// comes back. Quitting is the only thing that works while it is hidden.
 	hidden:              bool,
 	quitting:            bool,
+	// Timing the frames, with -profile or -bench (ui_profile.odin).
+	profile:             Profile,
 	// The desktop has just minimized the window (see iconify_callback).
 	minimized:           bool,
 	// Used where the buffer swap doesn't wait for the display (see window_open):
@@ -480,7 +484,10 @@ layout :: proc(ui: ^UI, w, h: i32) {
 	opts := mu.Options{.NO_TITLE, .NO_FRAME, .NO_RESIZE, .NO_CLOSE}
 	if mu.begin_window(ctx, "yap", {rail, 0, w - rail, h}, opts) {
 		mu.draw_rect(ctx, mu.get_current_container(ctx).rect, theme.sidebar)
-		titlebar_buttons(ui, w)
+		{
+			prof.zone("titlebar_buttons")
+			titlebar_buttons(ui, w)
+		}
 		ui.title_line, ui.conv_line = 0, 0
 		main_window(ui)
 		// Under the title row, from the rail to the window's right edge.
@@ -489,6 +496,8 @@ layout :: proc(ui: ^UI, w, h: i32) {
 		}
 		mu.end_window(ctx)
 	}
+	// Everything that floats over the main window.
+	prof.zone("floating_windows")
 	// An enlarged image floats above everything else (see ui_images.odin).
 	image_viewer(ui, w, h)
 	// A screen that is being watched, popped out of its tab (see ui_video.odin).
@@ -772,6 +781,7 @@ session_screen :: proc(ui: ^UI) {
 	// A narrow window has no header of its own, except where the window's
 	// buttons are among the content and the chat's own header would run into them.
 	if !narrow || titlebar_merged(ui) {
+		prof.zone("session_header")
 		session_header(ui)
 	}
 
@@ -802,13 +812,17 @@ session_screen :: proc(ui: ^UI) {
 		}
 		channel_list(ui)
 		surface := content_surface(ui)
-		side_panel(ui, narrow)
+		{
+			prof.zone("side_panel")
+			side_panel(ui, narrow)
+		}
 		if ui.profiles.members_pinned {
 			header_surface(ui, surface)
 			members_panel(ui)
 		}
 		conversation_lines(ui, surface, ui.profiles.members_pinned)
 	}
+	prof.zone("menus")
 	user_menu(ui)
 	channel_menu(ui)
 	message_menu(ui)

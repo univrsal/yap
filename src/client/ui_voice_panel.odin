@@ -10,6 +10,7 @@ import "client:conn"
 import "client:render"
 import "client:video"
 import "common:proto"
+import "client:prof"
 
 // The voice panel is at the foot of the channel list and the buddy list (in a
 // narrow window, across the foot of the screen):
@@ -240,6 +241,7 @@ voice_panel_height :: proc(ui: ^UI) -> i32 {
 // as tall as voice_panel_height), if it has any height. Call with the View
 // locked.
 voice_panel :: proc(ui: ^UI) {
+	prof.zone("voice_panel")
 	ctx := &ui.ctx
 	v := ui.view
 	p := &ui.voice_panel

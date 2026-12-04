@@ -1,6 +1,7 @@
 #+build !wasi
 package client
 
+import "core:slice"
 import "core:strings"
 import "core:testing"
 import "core:unicode/utf8"
@@ -190,4 +191,82 @@ test_rich_spans :: proc(t: ^testing.T) {
 	// Without `links`, addresses aren't looked for.
 	r = rich_make("https://b.org", nil, nil, nil, false)
 	testing.expect_value(t, len(r.web), 0)
+}
+
+// lines_equal says whether two layouts are the same, line for line.
+@(private = "file")
+lines_equal :: proc(a, b: []Rich_Line) -> bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for l, i in a {
+		if l != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+@(test)
+test_rich_layout_cache :: proc(t: ^testing.T) {
+	ctx := rich_test_ctx()
+	defer free(ctx)
+	cache: Wrapped
+	defer wrapped_delete(&cache)
+
+	// With a cache, the lines are those without one, the first time and when
+	// they are kept, and they are the cache's.
+	texts := []string {
+		"aaaa bbbb cccc dddd eeee",
+		"**bold** and `code`\n> > quoted - item\n- aaaa bbbb cccc",
+		"```\nabcdefghij klm\n```\nafter",
+		"| a | bb |\n|---|--:|\n| ccc dd | e |\ntext",
+		"",
+	}
+	for s in texts {
+		r := rich_make(s, nil, nil, nil, false)
+		want := slice.clone(rich_layout(ctx, &r, 60), context.temp_allocator)
+		testing.expect(t, lines_equal(rich_layout(ctx, &r, 60, &cache, 1), want), s)
+		testing.expect(t, lines_equal(rich_layout(ctx, &r, 60, &cache, 1), want), s)
+		testing.expect_value(t, raw_data(rich_layout(ctx, &r, 60, &cache, 1)), raw_data(cache.lines))
+		testing.expect_value(t, rich_height(ctx, &r, 60, &cache, 1), rich_height(ctx, &r, 60))
+	}
+
+	// A kept layout isn't laid out again: a different measure wouldn't show
+	// until the width, the text or the generation changes.
+	r := rich_make("aaaa bbbb cccc", nil, nil, nil, false)
+	testing.expect_value(t, len(rich_layout(ctx, &r, 120, &cache, 1)), 1)
+	wide := ctx.text_width
+	ctx.text_width = proc(font: mu.Font, s: string) -> i32 {
+		return i32(utf8.rune_count_in_string(s)) * 16
+	}
+	testing.expect_value(t, len(rich_layout(ctx, &r, 120, &cache, 1)), 1)
+	testing.expect_value(t, len(rich_layout(ctx, &r, 120, &cache, 2)), 3)
+	ctx.text_width = wide
+	testing.expect_value(t, len(rich_layout(ctx, &r, 120, &cache, 3)), 1)
+
+	// Each of these lays the text out afresh.
+	testing.expect_value(t, len(rich_layout(ctx, &r, 60, &cache, 3)), 3)
+	// An edit of the same length.
+	r = rich_make("aaaa bbbbbcccc", nil, nil, nil, false)
+	testing.expect(t, lines_equal(rich_layout(ctx, &r, 60, &cache, 3), rich_layout(ctx, &r, 60)))
+	// The same text in bold.
+	r = rich_make("**aaaa bbbbbcccc**", nil, nil, nil, false)
+	testing.expect(t, lines_equal(rich_layout(ctx, &r, 60, &cache, 3), rich_layout(ctx, &r, 60)))
+	// A mention whose name changes, and one that is about the reader now.
+	shown := "hi @Ann how are you"
+	r = rich_make(shown, {{3, 7, false}}, nil, nil, false)
+	testing.expect(t, lines_equal(rich_layout(ctx, &r, 60, &cache, 3), rich_layout(ctx, &r, 60)))
+	shown = "hi @Annabel how are you"
+	r = rich_make(shown, {{3, 11, false}}, nil, nil, false)
+	testing.expect(t, lines_equal(rich_layout(ctx, &r, 60, &cache, 3), rich_layout(ctx, &r, 60)))
+	k := cache.key
+	r = rich_make(shown, {{3, 11, true}}, nil, nil, false)
+	rich_layout(ctx, &r, 60, &cache, 3)
+	testing.expect(t, cache.key != k)
+	// The same text in another font.
+	k = cache.key
+	ctx.style.font = nil
+	rich_layout(ctx, &r, 60, &cache, 3)
+	testing.expect(t, cache.key != k)
 }

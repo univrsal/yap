@@ -7,6 +7,7 @@ import "core:unicode"
 import "core:unicode/utf8"
 
 import "client:platform"
+import "client:prof"
 
 // A message's text as written, which can have several lines and markdown. The
 // timeline shows the lines as they are and the markdown as styles. Where a
@@ -155,6 +156,7 @@ markdown_parse :: proc(
 	atoms: []Md_Atom,
 	allocator := context.temp_allocator,
 ) -> Rich_Text {
+	prof.zone("markdown_parse")
 	o := Out {
 		b     = strings.builder_make(allocator),
 		segs  = make([dynamic]Seg, context.temp_allocator),

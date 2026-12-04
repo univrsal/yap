@@ -54,6 +54,18 @@ line_spans :: proc(
 		}
 		return spans, true
 	}
+	// Most lines have nothing shaped in them, and then there is nothing to
+	// work out: finding that first saves measuring each of their characters.
+	any_shaped := false
+	for i := start; i < end && !any_shaped; {
+		run := rich.runs[rich_run(rich, i)]
+		e := min(end, max(run.end, i + 1))
+		any_shaped = render.text_is_shaped(rich_font(ctx, run.styles), text[i:e])
+		i = e
+	}
+	if !any_shaped {
+		return
+	}
 	// Run by run, each in its own face and shaped on its own, as
 	// rich_width measures and the message draws them.
 	out := make([dynamic]render.Char_Span, context.temp_allocator)

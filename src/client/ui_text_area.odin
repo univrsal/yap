@@ -8,6 +8,7 @@ import mu "vendor:microui"
 
 import "client:platform"
 import "client:render"
+import "client:prof"
 
 // A text area is the box that messages are written in: a text box over several
 // lines. Its text wraps the way the chat wraps messages (wrap_line), it grows
@@ -351,6 +352,7 @@ text_area_single :: proc(ctx: ^mu.Context, font: mu.Font) -> i32 {
 // text_area_height is how tall the text area for `text` is, in `font` (which
 // ctx.style.font has to be when it is laid out).
 text_area_height :: proc(ctx: ^mu.Context, font: mu.Font, text: string, area: ^Text_Area) -> i32 {
+	prof.zone("text_area_height")
 	n := 1
 	if area.field.live && area.field.lines > 0 {
 		n = area.field.lines // as the page wraps it

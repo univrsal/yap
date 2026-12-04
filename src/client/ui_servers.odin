@@ -14,6 +14,7 @@ import "core:time"
 import "core:unicode"
 import "core:unicode/utf8"
 import mu "vendor:microui"
+import "client:prof"
 
 // Many servers at once (docs/design/next.md, item 9): every server that was
 // joined is connected, each with its own Net_Session with its own View and
@@ -434,6 +435,7 @@ rail_width :: proc(ui: ^UI) -> i32 {
 }
 
 server_rail :: proc(ui: ^UI, h: i32) {
+	prof.zone("server_rail")
 	ctx := &ui.ctx
 	rl := &ui.rail
 	if cnt := mu.get_container(ctx, RAIL_WINDOW); cnt != nil {
@@ -789,6 +791,7 @@ pill :: proc(ui: ^UI, r: mu.Rect, color: mu.Color) {
 // key is forgotten too, the next connection trusts whatever key the server
 // shows. It is drawn after the rail.
 rail_menu :: proc(ui: ^UI) {
+	prof.zone("rail_menu")
 	ctx := &ui.ctx
 	rl := &ui.rail
 	if rl.menu_requested {

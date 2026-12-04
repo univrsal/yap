@@ -6,6 +6,7 @@ import mu "vendor:microui"
 
 import "client:conn"
 import "common:proto"
+import "client:prof"
 
 // Threads are shown each in a window of their own beside the conversation:
 // the thread's root at the top, its replies under it in a timeline of their
@@ -154,6 +155,7 @@ narrow_thread :: proc(ui: ^UI) -> int {
 // longer ours), and all of them without a connection, and notes which are in
 // the conversation on screen. Call once a frame, before anything is laid out.
 threads_sync :: proc(ui: ^UI) {
+	prof.zone("threads_sync")
 	v := ui.view
 	if v == nil {
 		return

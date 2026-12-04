@@ -2,8 +2,10 @@ package render
 
 import glfw "client:wglfw"
 import "core:math"
+import "core:time"
 import "core:unicode/utf8"
 import mu "vendor:microui"
+import "client:prof"
 
 // Draws microui's command list. Rects and text are quads from the font atlas
 // (font.odin), which is rasterized at the display's density so they stay sharp
@@ -428,6 +430,10 @@ Renderer :: struct {
 	// (origin_at).
 	origin:           [2]i32,
 	snapped:          [2]f32,
+	// What the last frame took (stats.odin), for profiling.
+	stats:            Frame_Stats,
+	// Goes up whenever text would measure differently (measure_generation).
+	measure_gen:      int,
 }
 
 // The fonts that microui measures text with (its callbacks take no user
@@ -475,6 +481,7 @@ set_chat_zoom :: proc(r: ^Renderer, zoom: f32) {
 	}
 	slot.zoom = zoom
 	slot.font.zoom = zoom
+	r.measure_gen += 1
 	// The next frame rebuilds them at the new size.
 	slot.font.scale, slot.font.fallback.scale, slot.font.emoji.scale = 0, 0, 0
 	heading_zoom(r, zoom)
@@ -504,6 +511,7 @@ set_system_emoji :: proc(r: ^Renderer, enabled: bool) {
 	if !system_emoji_enable(&r.system, enabled) {
 		return
 	}
+	r.measure_gen += 1
 	for &slot in r.fonts {
 		if slot.font.emoji.side != 0 {
 			glyph_atlas_reset(&slot.font.emoji, slot.font.emoji.scale)
@@ -533,6 +541,14 @@ set_system_fonts_language :: proc(r: ^Renderer, locale: string) {
 // is drawn with, so that sizes worked out before can be worked out again.
 system_fonts_generation :: proc(r: ^Renderer) -> int {
 	return r.system.generation
+}
+
+// measure_generation changes whenever text would measure differently: the
+// chat's zoom, the display's scale (glyphs' advances are rounded at it), or
+// the system's fonts or emoji being switched. Widths or wrapping kept from an
+// older generation have to be worked out again.
+measure_generation :: proc(r: ^Renderer) -> int {
+	return r.measure_gen + r.system.generation
 }
 
 // system_fonts_used returns the names of the system's fonts that text has
@@ -655,6 +671,7 @@ ui_font_em :: proc(font: mu.Font) -> f32 {
 
 // microui text metrics, in logical pixels.
 ui_text_width :: proc(font: mu.Font, text: string) -> i32 {
+	prof.zone("ui_text_width")
 	return i32(math.ceil(font_text_width(&slot_of(g_fonts, font).font, text, font_style(font))))
 }
 
@@ -679,6 +696,7 @@ render :: proc(r: ^Renderer, ctx: ^mu.Context, fb_w, fb_h: i32, scale: f32, clea
 	// size by less than a logical pixel at the right and bottom edges.
 	view_w, view_h := f32(fb_w) / scale, f32(fb_h) / scale
 	r.scale = scale
+	r.stats = {cmd_bytes = int(ctx.command_list.idx)}
 	shaping_frame(&r.system.shaping)
 	if !gpu_begin(&r.gpu, fb_w, fb_h, view_w, view_h, clear) {
 		return // minimized, or the device is lost
@@ -754,6 +772,7 @@ render :: proc(r: ^Renderer, ctx: ^mu.Context, fb_w, fb_h: i32, scale: f32, clea
 		}
 		switch c in variant {
 		case ^mu.Command_Text:
+			r.stats.cmd_text += 1
 			slot := slot_of(&r.fonts, c.font)
 			kind := Font_Kind(uintptr(c.font) & 0xf)
 			if lazy_font(kind) && slot.font.scale != scale * slot.font.zoom {
@@ -816,12 +835,14 @@ render :: proc(r: ^Renderer, ctx: ^mu.Context, fb_w, fb_h: i32, scale: f32, clea
 				style,
 			)
 		case ^mu.Command_Rect:
+			r.stats.cmd_rect += 1
 			w := rect_white(r)
 			rect := local(r, c.rect)
 			x0, x1 := snap_span(rect.x, rect.w, r.scale)
 			y0, y1 := snap_span(rect.y, rect.h, r.scale)
 			push_quad(r, {x0, y0, x1, y1}, {w.x, w.y, w.x, w.y}, c.color)
 		case ^mu.Command_Icon:
+			r.stats.cmd_icon += 1
 			rect := local(r, c.rect)
 			if c.id == BORDER_ICON {
 				push_border(r, rect, c.color)
@@ -871,13 +892,14 @@ render :: proc(r: ^Renderer, ctx: ^mu.Context, fb_w, fb_h: i32, scale: f32, clea
 				c.color,
 			)
 		case ^mu.Command_Clip:
-			flush(r)
+			r.stats.cmd_clip += 1
+			flush(r, .Clip)
 			set_clip(r, local(r, c.rect))
 		case ^mu.Command_Jump:
 			unreachable()
 		}
 	}
-	flush(r)
+	flush(r, .End)
 	gpu_end(&r.gpu)
 }
 
@@ -912,6 +934,7 @@ slot_prepare :: proc(r: ^Renderer, slot: ^Font_Slot, scale: f32) {
 	at := scale * slot.font.zoom
 	if at != slot.font.scale {
 		font_set_scale(&slot.font, at)
+		r.measure_gen += 1
 	}
 	face_ready(r, slot, .Regular)
 	// The fallback glyphs' atlas fills up as text needs glyphs. It starts
@@ -1225,6 +1248,7 @@ push_rounded :: proc(
 face_ready :: proc(r: ^Renderer, slot: ^Font_Slot, face: Font_Style) {
 	fc := &slot.font.faces[face]
 	if font_build_atlas(&slot.font, face) || (slot.textures[face] == 0 && fc.pixels != nil) {
+		r.stats.atlas_uploads += 1
 		gpu_texture_delete(&r.gpu, &slot.textures[face])
 		slot.textures[face] = gpu_texture_make(&r.gpu, .Alpha, fc.width, fc.height, fc.pixels)
 	}
@@ -1239,6 +1263,7 @@ upload_atlas :: proc(r: ^Renderer, a: ^Glyph_Atlas, texture: ^Gpu_Texture) {
 	if a.dirty_y1 <= a.dirty_y0 {
 		return
 	}
+	r.stats.atlas_uploads += 1
 	kind: Texture_Kind = .Rgba if a.rgba else .Alpha
 	if texture^ == 0 {
 		texture^ = gpu_texture_make(&r.gpu, kind, a.side, a.side, a.pixels)
@@ -1292,7 +1317,7 @@ rect_white :: proc(r: ^Renderer) -> [2]f32 {
 @(private = "file")
 use_texture :: proc(r: ^Renderer, tex: Gpu_Texture, rgba := false) {
 	if r.bound != tex || r.rgba != rgba {
-		flush(r)
+		flush(r, .Texture)
 		r.bound, r.rgba = tex, rgba
 	}
 }
@@ -1360,7 +1385,7 @@ draw_ui_icon :: proc(r: ^Renderer, icon: Icon, rect: mu.Rect, color: mu.Color) {
 @(private = "file")
 push_quad :: proc(r: ^Renderer, dst, uv: [4]f32, color: mu.Color) {
 	if r.quads == MAX_QUADS {
-		flush(r)
+		flush(r, .Full)
 	}
 	c := [4]u8{color.r, color.g, color.b, color.a}
 	// Convert from the root container's coordinates back to the screen
@@ -1376,11 +1401,16 @@ push_quad :: proc(r: ^Renderer, dst, uv: [4]f32, color: mu.Color) {
 }
 
 @(private = "file")
-flush :: proc(r: ^Renderer) {
+flush :: proc(r: ^Renderer, why: Flush_Reason) {
 	if r.quads == 0 {
 		return
 	}
+	r.stats.quads += r.quads
+	r.stats.draws += 1
+	r.stats.flushes[why] += 1
+	start := time.tick_now()
 	gpu_draw(&r.gpu, r.vertices[:r.quads * 4], r.bound, .Rgba if r.rgba else .Alpha)
+	r.stats.submit += time.tick_since(start)
 	r.quads = 0
 }
 

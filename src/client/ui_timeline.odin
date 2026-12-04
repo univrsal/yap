@@ -12,6 +12,7 @@ import "client:conn"
 import "client:render"
 import "client:richtext"
 import "common:proto"
+import "client:prof"
 
 _ :: log // only used when TIMELINE_DEBUG
 
@@ -180,6 +181,9 @@ UI_Timeline :: struct {
 	scroll:       i32,
 	// What is known of each message.
 	layouts:      map[proto.Msg_Id]Msg_Layout,
+	// The lines of each piece of a message's text as they were laid out, by
+	// the piece's item (wrap_cache), to be drawn again without wrapping it.
+	wrapped:      map[i64]Wrapped,
 	// The height of our messages that are on their way, as in the last frame.
 	outbox_h:     i32,
 	// The window's first and last message when the page before or after was
@@ -269,6 +273,10 @@ Msg_Layout :: struct {
 
 timeline_destroy :: proc(st: ^UI_Timeline) {
 	delete(st.layouts)
+	for _, &w in st.wrapped {
+		wrapped_delete(&w)
+	}
+	delete(st.wrapped)
 	delete(st.roots_asked)
 	st^ = {}
 }
@@ -282,7 +290,11 @@ timeline_reset :: proc(
 ) {
 	clear(&st.layouts)
 	clear(&st.roots_asked)
-	layouts, asked := st.layouts, st.roots_asked
+	for _, &w in st.wrapped {
+		wrapped_delete(&w)
+	}
+	clear(&st.wrapped)
+	layouts, asked, wrapped := st.layouts, st.roots_asked, st.wrapped
 	st^ = {
 		key         = key,
 		slot        = st.slot,
@@ -293,6 +305,7 @@ timeline_reset :: proc(
 		// always draws a frame or more in between).
 		to_end      = true,
 		layouts     = layouts,
+		wrapped     = wrapped,
 		unread_line = unread_line,
 		unread_from = unread_from,
 		reading     = st.reading,
@@ -307,6 +320,7 @@ timeline_reset :: proc(
 // being looked at, a channel or a DM (`st` is ui.timeline), or one of its
 // threads (`st` is its window's). Call with the View locked.
 timeline :: proc(ui: ^UI, st: ^UI_Timeline, key: conn.Timeline_Key, readonly := false) {
+	prof.zone("timeline")
 	ctx := &ui.ctx
 	v := ui.view
 	// Messages are in the chat's text size (settings.chat_scale), and
@@ -358,16 +372,30 @@ timeline :: proc(ui: ^UI, st: ^UI_Timeline, key: conn.Timeline_Key, readonly := 
 	}
 	st.at_start = tl != nil && tl.have_oldest
 	// A message's layout is only worth keeping while the message is in the
-	// window; the ones that were pushed out of it would pile up.
+	// window; the ones that were pushed out of it would pile up. The same
+	// goes for its text's lines.
 	if n := len(msgs); len(st.layouts) > 2 * n + 100 {
+		out_of_window :: proc(msgs: []conn.View_Message, id: proto.Msg_Id) -> bool {
+			return len(msgs) == 0 || id < msgs[0].id || id > msgs[len(msgs) - 1].id
+		}
 		stale := make([dynamic]proto.Msg_Id, context.temp_allocator)
 		for id in st.layouts {
-			if n == 0 || id < msgs[0].id || id > msgs[n - 1].id {
+			if out_of_window(msgs, id) {
 				append(&stale, id)
 			}
 		}
 		for id in stale {
 			delete_key(&st.layouts, id)
+		}
+		stale_items := make([dynamic]i64, context.temp_allocator)
+		for item in st.wrapped {
+			if out_of_window(msgs, proto.Msg_Id(item / ITEMS_PER_MESSAGE)) {
+				append(&stale_items, item)
+			}
+		}
+		for item in stale_items {
+			_, w := delete_key(&st.wrapped, item)
+			wrapped_delete(&w)
 		}
 	}
 	pending := make([dynamic]conn.View_Pending, context.temp_allocator)
@@ -402,10 +430,12 @@ timeline :: proc(ui: ^UI, st: ^UI_Timeline, key: conn.Timeline_Key, readonly := 
 	if key.root != 0 {
 		y += message_height(ui, st, {root}, 0, width) if have_root else usual_row_height(ctx)
 	}
+	z_heights := prof.begin("timeline.all_heights")
 	for i in 0 ..< n {
 		tops[i] = y
 		y += message_height(ui, st, msgs, i, width)
 	}
+	prof.end(z_heights)
 	tops[n] = y
 	total := y + st.outbox_h
 	max_scroll := max(total + 2 * pad - view_h, 0)
@@ -502,6 +532,7 @@ timeline :: proc(ui: ^UI, st: ^UI_Timeline, key: conn.Timeline_Key, readonly := 
 	// replies to the same thread.
 	bar_end: i32
 	bar_root: proto.Msg_Id
+	z_laid_out := prof.begin("timeline.laid_out")
 	for i in first ..< last {
 		start := layout.next_row
 		// Where the message itself is: below the lines above it, and the gap
@@ -539,6 +570,7 @@ timeline :: proc(ui: ^UI, st: ^UI_Timeline, key: conn.Timeline_Key, readonly := 
 			_ = start
 		}
 	}
+	prof.end(z_laid_out)
 	st.laid_out = last - first
 	if last < n {
 		spacer(ctx, tops[n] - tops[last], spacing)
@@ -993,10 +1025,26 @@ inline_parts :: proc(m: conn.View_Message) -> (parts: []Inline_Part, in_text: u3
 	return list[:], in_text
 }
 
+// wrap_cache is where the timeline keeps the lines of `item`, a piece of a
+// message's text (rich_layout). The pointer is only good until the next
+// piece is looked up.
+@(private = "file")
+wrap_cache :: proc(st: ^UI_Timeline, item: i64) -> ^Wrapped {
+	_, w, _, _ := map_entry(&st.wrapped, item)
+	return w
+}
+
 // chat_text_piece draws the text that follows a picture in a message, in
 // a message `width` wide, as one more block of the message's column.
 @(private = "file")
-chat_text_piece :: proc(ui: ^UI, text: ^Rich, color: mu.Color, item: i64, width: i32) {
+chat_text_piece :: proc(
+	ui: ^UI,
+	text: ^Rich,
+	color: mu.Color,
+	item: i64,
+	width: i32,
+	cache: ^Wrapped = nil,
+) {
 	ctx := &ui.ctx
 	mu.layout_row(ctx, {-1}, 1)
 	mu.layout_begin_column(ctx)
@@ -1004,7 +1052,7 @@ chat_text_piece :: proc(ui: ^UI, text: ^Rich, color: mu.Color, item: i64, width:
 	saved := ctx.style.spacing
 	ctx.style.spacing = 0
 	defer ctx.style.spacing = saved
-	rich_text(ui, text, color, item)
+	rich_text(ui, text, color, item, cache)
 }
 
 // message_height is how far drawing msgs[i] at `width` moves the layout down
@@ -1017,6 +1065,7 @@ message_height :: proc(
 	i: int,
 	full: i32,
 ) -> i32 {
+	prof.zone("message_height")
 	new_day, new_line, merged, reply_line := message_flags(ui, st, msgs, i)
 	m := msgs[i]
 	replies := m.reply_count if has_thread_line(st, m) else 0
@@ -1052,32 +1101,35 @@ message_height :: proc(
 	if .Deleted in m.flags {
 		kind = .System // drawn as DELETED_TEXT, like a kind that has no drawing
 	}
-	// Measured as chat_message draws it (rich_text).
+	// Measured as chat_message draws it (rich_text), with the lines kept for
+	// drawing it under the same items as timeline_message draws them.
+	item := i64(m.id) * ITEMS_PER_MESSAGE
+	gen := render.measure_generation(&ui.renderer)
 	#partial switch kind {
 	case .Text:
 		parts, _ := inline_parts(m)
 		if parts == nil {
 			text := message_rich(ui, m.text)
-			body = rich_height(ctx, &text, width)
+			body = rich_height(ctx, &text, width, wrap_cache(st, item + 1), gen)
 		} else {
 			// The first piece is the message's text block, the rest follow it.
 			first := message_rich(ui, parts[0].text)
-			body = rich_height(ctx, &first, width)
-			for p in parts[1:] {
+			body = rich_height(ctx, &first, width, wrap_cache(st, item + 1), gen)
+			for p, k in parts[1:] {
 				if p.file >= 0 {
 					in_text_h += inline_picture_height(ui, m.files[p.file], width)
 				} else {
 					r := message_rich(ui, p.text)
-					in_text_h += rich_height(ctx, &r, width)
+					in_text_h += rich_height(ctx, &r, width, wrap_cache(st, item + 2 + i64(k)), gen)
 				}
 			}
 		}
 	case .System:
 		text := rich_plain(DELETED_TEXT if .Deleted in m.flags else conn.system_line(ui.view, m))
-		body = rich_height(ctx, &text, width)
+		body = rich_height(ctx, &text, width, wrap_cache(st, item + 1), gen)
 	case:
 		text := rich_plain(UNKNOWN_KIND_TEXT)
-		body = rich_height(ctx, &text, width)
+		body = rich_height(ctx, &text, width, wrap_cache(st, item + 1), gen)
 	}
 	h := chat_block_height(ctx, merged, body, reply_line)
 	if m.kind == .File && .Deleted not_in m.flags {
@@ -1138,6 +1190,7 @@ timeline_message :: proc(
 ) -> (
 	from: i32,
 ) {
+	prof.zone("timeline_message")
 	ctx := &ui.ctx
 	v := ui.view
 	m := msgs[i]
@@ -1244,7 +1297,7 @@ timeline_message :: proc(
 	}
 	if .Deleted in m.flags {
 		text := rich_plain(DELETED_TEXT)
-		chat_message(ui, header, header_color, &text, theme.dim, merged, item, tight)
+		chat_message(ui, header, header_color, &text, theme.dim, merged, item, tight, wrap_cache(st, item + 1))
 		return from
 	}
 	#partial switch m.kind {
@@ -1253,24 +1306,35 @@ timeline_message :: proc(
 	case .Text:
 		parts, in_text := inline_parts(m)
 		text := message_rich(ui, parts[0].text if parts != nil else m.text)
-		chat_message(ui, header, header_color, &text, ctx.style.colors[.TEXT], merged, item, tight)
+		chat_message(
+			ui,
+			header,
+			header_color,
+			&text,
+			ctx.style.colors[.TEXT],
+			merged,
+			item,
+			tight,
+			wrap_cache(st, item + 1),
+		)
 		if parts != nil {
 			for p, k in parts[1:] {
 				if p.file >= 0 {
 					inline_picture(ui, st.key.conv, m, p.file, width)
 				} else {
 					r := message_rich(ui, p.text)
-					chat_text_piece(ui, &r, ctx.style.colors[.TEXT], item + 2 + i64(k), width)
+					piece := item + 2 + i64(k)
+					chat_text_piece(ui, &r, ctx.style.colors[.TEXT], piece, width, wrap_cache(st, piece))
 				}
 			}
 		}
 		message_files(ui, st.key.conv, m, width, in_text)
 	case .System:
 		text := rich_plain(conn.system_line(ui.view, m))
-		chat_message(ui, header, header_color, &text, theme.dim, merged, item, tight)
+		chat_message(ui, header, header_color, &text, theme.dim, merged, item, tight, wrap_cache(st, item + 1))
 	case:
 		text := rich_plain(UNKNOWN_KIND_TEXT)
-		chat_message(ui, header, header_color, &text, theme.dim, merged, item, tight)
+		chat_message(ui, header, header_color, &text, theme.dim, merged, item, tight, wrap_cache(st, item + 1))
 	}
 	reaction_chips(ui, st.key.conv, m, width, readonly)
 	return from
@@ -1423,6 +1487,7 @@ reaction_rows :: proc(ui: ^UI, m: conn.View_Message, width: i32) -> [][dynamic]C
 
 @(private = "file")
 reactions_height :: proc(ui: ^UI, m: conn.View_Message, width: i32) -> i32 {
+	prof.zone("reactions_height")
 	if len(m.reactions) == 0 || .Deleted in m.flags {
 		return 0
 	}
@@ -1587,6 +1652,7 @@ message_mouse :: proc(
 	block: mu.Rect,
 	readonly := false,
 ) {
+	prof.zone("message_mouse")
 	ctx := &ui.ctx
 	if m.kind == .Text && .Deleted not_in m.flags && m.sender != ui.view.me {
 		me := ui.view.accounts[ui.view.me]
