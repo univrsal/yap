@@ -508,7 +508,11 @@ scroll_callback :: proc "c" (window: glfw.WindowHandle, x, y: f64) {
 
 // The mouse wheel's scrolling eases out: what is left shrinks by e every
 // SCROLL_EASE, so a notch is mostly done in a few frames. While some is left,
-// frames come every SCROLL_FRAME.
+// frames come as fast as the display shows them (the swap waits for it), as
+// they do while the scrollbar is dragged. On a timer they would be stuck at
+// its rate, and on a display of another rate they would be shown for an
+// uneven number of refreshes, which judders. The first frame of a scroll
+// moves by SCROLL_FRAME's share.
 SCROLL_EASE :: 0.1 // seconds
 SCROLL_FRAME :: time.Second / 60
 
@@ -546,7 +550,7 @@ scroll_step :: proc(ui: ^UI) {
 	mu.input_scroll(&ui.ctx, give.x, give.y)
 	if ui.scroll_left != {} {
 		ui.scroll_at = now
-		ui_redraw_in(ui, SCROLL_FRAME)
+		ui_redraw_in(ui, 0)
 	} else {
 		ui.scroll_at = {}
 	}
