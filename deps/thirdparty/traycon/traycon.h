@@ -199,7 +199,9 @@ int traycon_dismiss_notification(traycon *tray);
  * desktop missing one library just loses that backend instead of
  * refusing to start the binary. The three traycon_dl_have_dbus() /
  * traycon_dl_have_x11() checks below -- guarding the first real call
- * into each library -- are the only lines changed from upstream.
+ * into each library -- are the only lines changed from upstream on
+ * Linux. On Windows the icon is sent to the shell again when the display
+ * changes (see traycon__refresh_icon); those lines are marked "yap fork".
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -2499,6 +2501,27 @@ int traycon_dismiss_notification(traycon *tray)
 #define WM_TRAYICON  (WM_APP + 1)
 #define TRAY_ICON_ID 1
 
+/*
+ * yap fork: the shell keeps its own copy of the icon, made at the tray's
+ * size when the icon was sent. When the resolution or DPI changes (a
+ * fullscreen game switching modes, say) it only stretches that copy, so
+ * the icon comes back blurry. So the icon is sent again whenever the
+ * display changes: once right away, and once more after the shell has
+ * had time to settle on its new size (TRAYCON__REFRESH_MS), since it may
+ * do so only after we were told.
+ *
+ * That needs the broadcasts (WM_DISPLAYCHANGE, WM_SETTINGCHANGE and the
+ * shell's "TaskbarCreated"), which never reach a message-only window, so
+ * the window is a hidden top-level one instead. "TaskbarCreated" also
+ * puts the icon back after Explorer restarts, which upstream lost.
+ */
+#ifndef WM_DPICHANGED
+#define WM_DPICHANGED 0x02E0
+#endif
+#define TRAYCON__REFRESH_TIMER 1
+#define TRAYCON__REFRESH_MS    1500
+static UINT traycon__taskbar_created = 0;
+
 /* ------------------------------------------------------------------ */
 /*  Internal menu helpers                                              */
 /* ------------------------------------------------------------------ */
@@ -2634,6 +2657,28 @@ static HICON icon_from_rgba(const unsigned char *rgba, int w, int h)
     return hicon;
 }
 
+/*
+ * yap fork: send the icon to the shell again, so that it makes a fresh
+ * copy at the tray's current size. A new handle (a copy of ours) makes
+ * sure the shell doesn't take it for the one it already has. If the
+ * shell lost the icon altogether (Explorer restarted), add it back.
+ */
+static void traycon__refresh_icon(traycon *tray, int re_add)
+{
+    if (!tray || !tray->visible || !tray->hicon) return;
+    HICON copy = CopyIcon(tray->hicon);
+    if (!copy) return;
+    HICON old = tray->hicon;
+    tray->hicon      = copy;
+    tray->nid.hIcon  = copy;
+    tray->nid.uFlags = NIF_ICON | NIF_MESSAGE;
+    if (re_add)
+        Shell_NotifyIconW(NIM_ADD, &tray->nid);
+    else
+        Shell_NotifyIconW(NIM_MODIFY, &tray->nid);
+    DestroyIcon(old);
+}
+
 /* ------------------------------------------------------------------ */
 /*  Window procedure                                                   */
 /* ------------------------------------------------------------------ */
@@ -2649,6 +2694,25 @@ wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
 
     traycon *tray = (traycon *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+
+    /* yap fork: keep the icon sharp across display changes (see above). */
+    if (tray && traycon__taskbar_created && msg == traycon__taskbar_created) {
+        traycon__refresh_icon(tray, 1);
+        return 0;
+    }
+    if (msg == WM_DISPLAYCHANGE || msg == WM_DPICHANGED ||
+        msg == WM_SETTINGCHANGE) {
+        if (tray) {
+            traycon__refresh_icon(tray, 0);
+            SetTimer(hwnd, TRAYCON__REFRESH_TIMER, TRAYCON__REFRESH_MS, NULL);
+        }
+        return 0; /* the window is hidden: nothing to move or resize */
+    }
+    if (msg == WM_TIMER && wp == TRAYCON__REFRESH_TIMER) {
+        KillTimer(hwnd, TRAYCON__REFRESH_TIMER);
+        traycon__refresh_icon(tray, 0);
+        return 0;
+    }
 
     if (msg == WM_TRAYICON && tray) {
         /* lParam = mouse message (uVersion 0) */
@@ -2748,10 +2812,15 @@ traycon *traycon_create(const unsigned char *rgba, int width, int height,
     tray->cb       = cb;
     tray->userdata = userdata;
 
-    /* Message-only window */
-    tray->hwnd = CreateWindowExW(0, CLASS_NAME, L"traycon", 0,
-                                  0, 0, 0, 0,
-                                  HWND_MESSAGE, NULL, hinst, tray);
+    /* yap fork: a hidden top-level window rather than a message-only one,
+     * so that it hears the display changing (see traycon__refresh_icon).
+     * It is never shown; WS_EX_TOOLWINDOW keeps it off the taskbar and
+     * Alt+Tab even so. */
+    if (!traycon__taskbar_created)
+        traycon__taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
+    tray->hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, CLASS_NAME, L"traycon",
+                                  WS_POPUP, 0, 0, 0, 0,
+                                  NULL, NULL, hinst, tray);
     if (!tray->hwnd) { free(tray); return NULL; }
 
     /* Icon */
