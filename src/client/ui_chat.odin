@@ -913,6 +913,7 @@ chat_message :: proc(
 	merged: bool,
 	item: i64, // the header's. The text is the next one
 	tight := false,
+	cache: ^Wrapped = nil, // the text's lines (rich_text)
 ) {
 	prof.zone("chat_message")
 	ctx := &ui.ctx
@@ -935,7 +936,7 @@ chat_message :: proc(
 	if !merged {
 		selectable_header(ui, header, header_color, item)
 	}
-	rich_text(ui, text, color, item + 1)
+	rich_text(ui, text, color, item + 1, cache)
 }
 
 // selectable_header draws a message's header line in the next layout

@@ -52,8 +52,7 @@ timeline_test_start :: proc(count: int) -> ^Timeline_Test {
 timeline_test_end :: proc(tt: ^Timeline_Test) {
 	delete(tt.ui.view.timelines[tt.key].messages)
 	delete(tt.ui.view.timelines)
-	delete(tt.st.layouts)
-	delete(tt.st.roots_asked)
+	timeline_destroy(&tt.st)
 	ui_select_destroy(tt.ui)
 	free(tt.ui)
 	free(tt)

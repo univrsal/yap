@@ -274,3 +274,185 @@ Without zones, against the baseline (mean ms, release build):
 Layout is now ~70% of a frame. The timeline's text measuring (item 2 above)
 is most of what is left of it. Present (~0.17 ms), render (~0.1 ms) and the
 GPU (~0.1 ms) are now about a third of the frame.
+
+## Step 4: cache each message's wrapped lines
+
+### What happens now
+
+For every message laid out in a frame (on screen plus a screen either side,
+~25-40), `timeline_message` -> `chat_message` -> `rich_text` builds the
+message's `Rich` (`message_rich`: mentions, emoji, links, markdown) and calls
+`rich_layout`, which wraps every line with `rich_wrap`. `rich_wrap` calls
+`ctx.text_width` **once per character**, so a message's wrapping costs as
+many measurements as it has characters. That is most of the ~2300
+`ui_text_width` calls a frame. `rich_pieces` then measures each piece of
+each line again to draw it (a few calls per line).
+
+`message_height` already caches each message's height in `Msg_Layout`
+(`UI_Timeline.layouts`), with the conditions under which it is still right,
+so heights cost little. Only the drawing wraps afresh every frame.
+
+### The change
+
+Keep `rich_layout`'s result, the `[]Rich_Line` of each piece of a message's
+text, and use it again while what it depends on is unchanged.
+
+1. **Where.** A map in `UI_Timeline` beside `layouts`:
+   `wrapped: map[i64]Wrapped`, keyed by the piece's select item
+   (`msg_id * ITEMS_PER_MESSAGE + piece`). The item already names a message's
+   header, its text and each piece of text between its pictures, uniquely in
+   a timeline. Each thread window has its own `UI_Timeline` and so its own
+   cache.
+
+   ```odin
+   Wrapped :: struct {
+   	key:   Wrap_Key,
+   	lines: [dynamic]Rich_Line, // context.allocator, so memtrack counts it
+   }
+   Wrap_Key :: struct {
+   	width:      i32,
+   	text:       u64, // hash of what is wrapped (below)
+   	generation: int, // render.measure_generation
+   }
+   ```
+
+2. **The key: everything the wrapping depends on.**
+   - `width`: the layout width the text is wrapped at.
+   - `text`: an FNV-64 hash of the `Rich`'s shown text, its runs (markdown
+     styles), its line kinds/quotes/markers, and its atoms (mention, emoji and
+     link spans). Hashing is one pass over the bytes, far cheaper than
+     measuring each character, and it catches edits, mention names that
+     change, emoji that resolve, and a different markdown result without
+     having to list their causes.
+   - `generation`: a new `render.measure_generation(r)` that changes whenever
+     text would measure differently: the chat's zoom (`set_chat_zoom`), the
+     display scale (`render` sees a new `scale`), the system fonts or system
+     emoji being switched (`set_system_fonts`, `set_system_emoji`;
+     generalizing `system_fonts_generation`). Measurements are in logical
+     pixels but rounded per glyph at the physical scale, so the scale counts.
+
+3. **The API.** `rich_layout`, `rich_height` and `rich_text` take an
+   optional `cache: ^Wrapped = nil`. With one, `rich_layout` returns the
+   cached lines when the key matches, and otherwise wraps, copies the lines
+   into the cache and stores the key. Without one (pins, search, previews, the
+   composer, tests) nothing changes. `chat_message` and `chat_text_piece`
+   pass it down; `timeline_message` and `message_height` look it up with
+   `map_entry(&st.wrapped, item)`. `message_height` wrapping a message to
+   work out its height fills the cache that the drawing then uses, as long as
+   both wrap at the same width (they should: see "Checks").
+
+4. **Freeing.** Wherever `layouts` loses entries, `wrapped` loses those
+   messages' entries too, deleting their `lines`: the pruning in `timeline`
+   (messages that left the window; by `item / ITEMS_PER_MESSAGE`),
+   `timeline_reset` and `timeline_destroy`. Entries for a message whose
+   pieces changed (an edit that adds a picture) are overwritten or pruned
+   with the message.
+
+5. **What stays as it is.** `rich_pieces` still measures each piece to draw
+   it, the header (`selectable_header`) is still measured, and
+   `message_rich` still parses each message every frame. Those are fewer,
+   longer calls. If the bench still shows them, a second step can keep the
+   pieces' widths in `Wrapped` too, and the parsed `Rich` per message.
+
+### Memory
+
+`Rich_Line` is 72 bytes. A message of one to three lines is ~100-250 bytes
+with the allocation's header, for each message laid out at least once since
+it entered the window. The window is 150 messages (three history pages)
+when at the end, more while scrolled far back: ~20-40 KB usually, ~250 KB
+for 1000 messages. Measured after the change with memtrack's report
+(Settings > Memory > Write to log) after opening the busiest channel and
+after scrolling back through several pages; the cache's allocations show
+under ui_rich_text.odin / ui_timeline.odin.
+
+### Checks
+
+- **Tests** (ui_rich_text_test.odin): with a cache, `rich_layout` returns the
+  same lines as without, on a first and a second call; a changed width, text
+  (an edit, a mention's new name) or generation gives a fresh wrap; a table
+  and a code block survive caching.
+- **Hit rate**: a `prof` zone around the wrap on a miss
+  (`rich_layout.miss`) beside `rich_layout`, so a `YAP_PROF=true` bench shows
+  hits and misses per frame. In Static and Scroll there should be ~0 misses
+  after the first frame. Many misses mean the height and the drawing wrap at
+  different widths and evict each other (one entry per item); then make the
+  widths agree, or keep an entry per (item, width).
+- **Heights still agree with drawing**: a run with `TIMELINE_DEBUG` set,
+  which logs any message drawn at another height than worked out.
+- **By hand**, on the real server without sending anything: resize the
+  window (rewraps), change the chat's text size and the UI scale, toggle
+  system fonts, a channel with tables, code, quotes, long words, right-to-left
+  text and emoji, a thread window, and scroll through history and back to the
+  end.
+- **Bench** (without zones), Static and Scroll against Step 3. Expected:
+  `ui_text_width` calls per frame from ~2300 to a few hundred, and layout
+  from ~0.7-0.85 ms to perhaps ~0.3-0.4 ms.
+
+### Risks
+
+- A dependency that the key misses would leave text wrapped as it was (wrong
+  until the message changes or leaves the window). Hashing the whole `Rich`
+  plus the generation is meant to make that hard; the tests and the manual
+  list above are where it would show.
+- Selection and hit testing use the drawn lines (`select_line`), so they come
+  from the same cached lines and stay consistent with what is drawn.
+
+### As built
+
+As planned, with these details:
+
+- `rich_layout`'s cache argument comes with the generation it is for
+  (`rich_layout(ctx, r, width, cache, generation)`), since it only has the
+  microui context. `rich_text` takes it from `ui.renderer`, and
+  `message_height` passes it to `rich_height`.
+- `render.measure_generation` is a counter that goes up in `set_chat_zoom`,
+  `set_system_emoji` and `slot_prepare` when a font's scale changes (the
+  display's scale or a zoom), plus the system fonts' own generation.
+- The hash also takes the font the text is measured in
+  (`ctx.style.font`).
+- `wrapped` is pruned in the same pass as `layouts`.
+
+### Another cost: `line_spans` on every line
+
+With the cache, `ui_text_width` only went from ~2300 to ~1500 calls a frame
+(zones on, Static), with no misses after the first frame. Zones on the
+procs that `rich_text` calls showed where the rest went: `line_is_rtl`, which
+`rich_text` calls for every line it draws, was ~0.59 ms of `rich_text`'s
+~0.67 ms. For a message's text, `line_spans` measured each character of each
+run (each prefix of the run, so quadratic in the run's length) to build the
+characters' spans before it found that nothing in the line is shaped, and
+then threw them away. Most lines have nothing shaped in them. It now checks
+whether any of the line's runs is shaped first and returns at once if not.
+For lines that are shaped, nothing changes.
+
+### Results
+
+Zones on (`YAP_PROF=true`), per frame, the same setup as the baseline:
+
+| zone           | Static before | Static after | Scroll after |
+|----------------|--------------:|-------------:|-------------:|
+| ui_text_width  | ~2300 calls   | 555 calls    | 622 calls    |
+| rich_text      | 0.54 ms       | 0.10 ms      | 0.13 ms      |
+| rich_layout.miss | (no cache)  | 0            | 0            |
+
+Without zones, against Step 3 (mean ms, release build):
+
+| phase  | Static before | Static after | Scroll before | Scroll after |
+|--------|--------------:|-------------:|--------------:|-------------:|
+| layout | 0.68          | **0.50**     | 0.86          | **0.58**     |
+| frame  | 1.00          | **0.85**     | 1.16          | **0.94**     |
+| frames/s (bench) | 979 | 1145         | 842           | 1032         |
+
+A `YAP_TIMELINE_DEBUG=true` run of Scroll logged no message drawn at
+another height than worked out.
+
+Layout is still ~60% of a frame. What is left of it is the member list
+(~0.22 ms with zones on, most of it `members.rows` and `members.build`) and
+the timeline's remaining measuring (`rich_pieces`, the headers, and
+`message_rich` parsing each message every frame). Present (~0.2 ms), render
+(~0.1 ms) and the GPU (~0.1 ms) are now about 45% of the frame.
+
+Not done yet: the memory measurement (memtrack's report after the busiest
+channel and after scrolling back several pages) and the checks by hand
+(resizing, the chat's text size, the UI scale, system fonts, tables, code,
+quotes, right-to-left text, thread windows).

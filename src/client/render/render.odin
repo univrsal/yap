@@ -432,6 +432,8 @@ Renderer :: struct {
 	snapped:          [2]f32,
 	// What the last frame took (stats.odin), for profiling.
 	stats:            Frame_Stats,
+	// Goes up whenever text would measure differently (measure_generation).
+	measure_gen:      int,
 }
 
 // The fonts that microui measures text with (its callbacks take no user
@@ -479,6 +481,7 @@ set_chat_zoom :: proc(r: ^Renderer, zoom: f32) {
 	}
 	slot.zoom = zoom
 	slot.font.zoom = zoom
+	r.measure_gen += 1
 	// The next frame rebuilds them at the new size.
 	slot.font.scale, slot.font.fallback.scale, slot.font.emoji.scale = 0, 0, 0
 	heading_zoom(r, zoom)
@@ -508,6 +511,7 @@ set_system_emoji :: proc(r: ^Renderer, enabled: bool) {
 	if !system_emoji_enable(&r.system, enabled) {
 		return
 	}
+	r.measure_gen += 1
 	for &slot in r.fonts {
 		if slot.font.emoji.side != 0 {
 			glyph_atlas_reset(&slot.font.emoji, slot.font.emoji.scale)
@@ -537,6 +541,14 @@ set_system_fonts_language :: proc(r: ^Renderer, locale: string) {
 // is drawn with, so that sizes worked out before can be worked out again.
 system_fonts_generation :: proc(r: ^Renderer) -> int {
 	return r.system.generation
+}
+
+// measure_generation changes whenever text would measure differently: the
+// chat's zoom, the display's scale (glyphs' advances are rounded at it), or
+// the system's fonts or emoji being switched. Widths or wrapping kept from an
+// older generation have to be worked out again.
+measure_generation :: proc(r: ^Renderer) -> int {
+	return r.measure_gen + r.system.generation
 }
 
 // system_fonts_used returns the names of the system's fonts that text has
@@ -922,6 +934,7 @@ slot_prepare :: proc(r: ^Renderer, slot: ^Font_Slot, scale: f32) {
 	at := scale * slot.font.zoom
 	if at != slot.font.scale {
 		font_set_scale(&slot.font, at)
+		r.measure_gen += 1
 	}
 	face_ready(r, slot, .Regular)
 	// The fallback glyphs' atlas fills up as text needs glyphs. It starts
