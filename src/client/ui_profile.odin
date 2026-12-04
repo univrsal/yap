@@ -5,7 +5,6 @@ import "client:render"
 import log "common:wlog"
 import "core:fmt"
 import "core:math"
-import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:time"
@@ -204,12 +203,7 @@ profile_bench_done :: proc(ui: ^UI) {
 	prof.enable(false)
 	log.info(profile_summary(ui, context.temp_allocator))
 	if p.opts.out != "" {
-		json := profile_json(ui, context.temp_allocator)
-		if err := os.write_entire_file(p.opts.out, transmute([]u8)json); err != nil {
-			log.errorf("profile: could not write %s: %v", p.opts.out, err)
-		} else {
-			log.infof("profile: wrote %s", p.opts.out)
-		}
+		profile_write_out(p.opts.out, profile_json(ui, context.temp_allocator))
 	}
 	ui.quitting = true
 }
