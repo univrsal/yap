@@ -432,7 +432,17 @@ nav_step :: proc(n, at: int, back: bool) -> int {
 
 // The keys whose every press counts, however quickly they come: those that
 // move the focus or a selection, a step per press.
-KEYS_QUEUED :: bit_set[Extra_Key]{.Up, .Down, .Tab, .Back_Tab, .Next_Area, .Prev_Area, .Activate}
+KEYS_QUEUED :: bit_set[Extra_Key] {
+	.Up,
+	.Down,
+	.Tab,
+	.Back_Tab,
+	.Next_Area,
+	.Prev_Area,
+	.Activate,
+	.Page_Up,
+	.Page_Down,
+}
 
 // key_press adds a press of `k` to the next frame's keys. A press of a key in
 // KEYS_QUEUED that is there already waits for a frame of its own

@@ -443,6 +443,7 @@ timeline :: proc(ui: ^UI, st: ^UI_Timeline, key: conn.Timeline_Key, readonly := 
 	// Where to be: at the end, or where the anchor is, moved by however much
 	// the wheel or the scrollbar moved it since.
 	moved := cnt.scroll.y - st.scroll
+	moved += timeline_keys(ui, st, view_h)
 	if st.seek_mention && tl != nil && !tl.loading && n > 0 {
 		st.seek_mention = false
 		for m in msgs {
@@ -710,11 +711,49 @@ back_to_end_button :: proc(
 		ui.hint, ui.hint_of = "Jump to the newest messages", r
 	}
 	if ctx.mouse_pressed_bits == {.LEFT} && ctx.focus_id == id {
-		st.to_end = true
-		if ui.session != nil {
-			conn.push_command(&ui.session.client.commands, conn.To_End_Command{key = st.key})
-		}
+		go_to_end(ui, st)
 	}
+}
+
+// go_to_end goes to the newest messages of the timeline, which may have to
+// be asked for first.
+@(private = "file")
+go_to_end :: proc(ui: ^UI, st: ^UI_Timeline) {
+	st.to_end = true
+	if ui.session != nil {
+		conn.push_command(&ui.session.client.commands, conn.To_End_Command{key = st.key})
+	}
+}
+
+// timeline_keys takes the keys that move around a timeline, if they are for
+// this one, and returns how far they scroll it: Page Up and Page Down a
+// screen (less a little, to keep some of it in sight), and End goes to the
+// newest messages. They are for the timeline whose composer has the focus, or
+// for the conversation's when no text box has it. End stays the caret's in a
+// composer that has something written in it. `view_h` is the panel's height.
+@(private = "file")
+timeline_keys :: proc(ui: ^UI, st: ^UI_Timeline, view_h: i32) -> (moved: i32) {
+	ctx := &ui.ctx
+	if ui.keys & {.Page_Up, .Page_Down, .End} == {} {
+		return 0
+	}
+	c := composer_of(ui, st.slot)
+	typing := ctx.focus_id != 0 && u64(ctx.focus_id) == ctx.textbox_state.id
+	mine := c.area.had_focus && typing
+	if !mine && (typing || st.slot != 0) {
+		return 0
+	}
+	page := max(view_h - 2 * usual_row_height(ctx), view_h / 2, 1)
+	if key_take(ui, .Page_Up) {
+		moved -= page
+	}
+	if key_take(ui, .Page_Down) {
+		moved += page
+	}
+	if (!mine || c.len^ == 0) && key_take(ui, .End) {
+		go_to_end(ui, st)
+	}
+	return moved
 }
 
 // spacer stands in for `height` of messages that are not laid out: a row that

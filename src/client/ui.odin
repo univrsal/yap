@@ -137,6 +137,12 @@ Extra_Key :: enum {
 	// (see Text_History).
 	Undo,
 	Redo,
+	// Page Up and Page Down scroll a timeline a screen, and End goes to its
+	// newest messages (timeline_keys). End also reaches microui, for a
+	// text box's caret.
+	Page_Up,
+	Page_Down,
+	End,
 }
 
 Page :: enum {
