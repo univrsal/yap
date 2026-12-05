@@ -489,6 +489,14 @@ text_area :: proc(ui: ^UI, buf: []u8, textlen: ^int, area: ^Text_Area) -> (res: 
 					edited(&res, textlen, &builder)
 				}
 			}
+			if ui.chat.pasted != "" {
+				pasted := ui.chat.pasted
+				ui.chat.pasted = ""
+				defer delete(pasted)
+				if textedit.input_text(s, pasted) > 0 {
+					edited(&res, textlen, &builder)
+				}
+			}
 			// A new line: Shift+Enter, or Enter on a phone's keyboard.
 			if (.RETURN in ctx.key_pressed_bits && shift) || .Newline in ui.keys {
 				ctx.key_pressed_bits -= {.RETURN}

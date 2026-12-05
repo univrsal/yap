@@ -45,6 +45,10 @@ UI_Chat :: struct {
 	// the paste thread looks for an image on the clipboard to attach. If there is
 	// none, the clipboard's text is pasted instead (see ui_paste.odin).
 	paste:        bool,
+	// Text from the clipboard for the focused text area to insert in the next
+	// frame (owned). It doesn't go through microui's text input, which holds
+	// only MICROUI_MAX_TEXT_STORE bytes and would cut a long paste off.
+	pasted:       string,
 	// The message of ours that is being edited in the chat box (0 for none),
 	// and its conversation (see ui_message_menu.odin).
 	editing:      proto.Msg_Id,
@@ -62,6 +66,8 @@ ui_chat_init :: proc(ui: ^UI) {
 // What does belong to a server is freed by server_ui_destroy (see ui_servers.odin).
 ui_chat_destroy :: proc(ui: ^UI) {
 	chat_unload_timezone(ui)
+	delete(ui.chat.pasted)
+	ui.chat.pasted = ""
 }
 
 // ui_chat_after_frame acts on what the frame's layout found: the mouse
@@ -91,6 +97,11 @@ ui_chat_after_frame :: proc(ui: ^UI) {
 	}
 	if len(ui.dropped) > 0 {
 		attach_dropped(ui)
+	}
+	// A paste that no text area took (the focus moved away) is dropped.
+	if ui.chat.pasted != "" {
+		delete(ui.chat.pasted)
+		ui.chat.pasted = ""
 	}
 	paste_poll(ui)
 	file_pick_poll(ui)

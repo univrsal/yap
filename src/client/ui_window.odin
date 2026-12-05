@@ -725,5 +725,28 @@ get_clipboard :: proc(user_data: rawptr) -> (string, bool) {
 	} else {
 		text := glfw.GetClipboardString(g_ui.window)
 	}
+	text = normalize_newlines(text)
 	return text, text != ""
+}
+
+// normalize_newlines turns Windows (\r\n) and old Mac (\r) line endings into
+// \n. Windows' clipboard holds \r\n, and no font has a glyph for \r, so it
+// would show (and be sent) as a replacement character. Returns `text` itself
+// if it has no \r, otherwise a copy in the temp allocator.
+normalize_newlines :: proc(text: string) -> string {
+	if strings.index_byte(text, '\r') < 0 {
+		return text
+	}
+	b := strings.builder_make(0, len(text), context.temp_allocator)
+	for i := 0; i < len(text); i += 1 {
+		if text[i] != '\r' {
+			strings.write_byte(&b, text[i])
+			continue
+		}
+		strings.write_byte(&b, '\n')
+		if i + 1 < len(text) && text[i + 1] == '\n' {
+			i += 1
+		}
+	}
+	return strings.to_string(b)
 }

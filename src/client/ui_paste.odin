@@ -2,9 +2,9 @@
 package client
 
 import log "common:wlog"
+import "core:strings"
 import "core:sync"
 import "core:thread"
-import mu "vendor:microui"
 
 import "client:clipboard"
 import "client:conn"
@@ -184,10 +184,11 @@ paste_poll :: proc(ui: ^UI) {
 	case .No_Image, .Unavailable:
 	}
 	// No image: the chat box takes the clipboard's text on the next frame, as
-	// if it had been typed.
+	// if it had been typed (see Chat.pasted).
 	if text, ok := ui.ctx.textbox_state.get_clipboard(ui.ctx.textbox_state.clipboard_user_data);
 	   ok {
-		mu.input_text(&ui.ctx, text)
+		delete(ui.chat.pasted)
+		ui.chat.pasted = strings.clone(text)
 	}
 }
 

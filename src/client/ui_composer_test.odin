@@ -511,3 +511,13 @@ test_server_ui_is_small :: proc(t: ^testing.T) {
 		2 * LIMIT,
 	)
 }
+
+// Pasted Windows text loses its \r, which would show as a replacement character.
+@(test)
+test_normalize_newlines :: proc(t: ^testing.T) {
+	testing.expect_value(t, normalize_newlines("a\r\nb\r\n"), "a\nb\n")
+	testing.expect_value(t, normalize_newlines("a\rb"), "a\nb")
+	testing.expect_value(t, normalize_newlines("a\r\r\nb"), "a\n\nb")
+	testing.expect_value(t, normalize_newlines("a\nb"), "a\nb")
+	testing.expect_value(t, normalize_newlines(""), "")
+}
